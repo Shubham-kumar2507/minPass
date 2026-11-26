@@ -1,0 +1,21 @@
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: "{{ addons_letsencrypt_email }}"
+    privateKeySecretRef:
+      name: letsencrypt-prod-account-key
+    solvers:
+      - dns01:
+          route53:
+            region: "{{ aws_region }}"
+{% if addons_route53_hosted_zone_id | length > 0 %}
+            hostedZoneID: "{{ addons_route53_hosted_zone_id }}"
+{% endif %}
+        selector:
+          dnsZones:
+            - "{{ addons_domain }}"
+

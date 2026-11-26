@@ -1,0 +1,315 @@
+---
+# =============================================================================
+# Addons Role — Tasks
+# =============================================================================
+# Installs platform add-ons in order:
+#   1. ingress-nginx        → creates the AWS load balancer
+#   2. Wildcard DNS          → *.preview.domain → LB
+#   3. cert-manager          → TLS with Let's Encrypt DNS-01
+#   4. Wildcard certificate  → set as ingress-nginx default
+#   5. kube-prometheus-stack → monitoring
+#   6. Kyverno + policies   → policy enforcement
+#   7. Cluster Autoscaler    → scale Spot group from zero
+# =============================================================================
+
+# =========================================================================
+# 1. INGRESS-NGINX
+# =========================================================================
+- name: "addons : Install ingress-nginx"
+  kubernetes.core.helm:
+    name: ingress-nginx
+    chart_ref: ingress-nginx
+    chart_repo_url: https://kubernetes.github.io/ingress-nginx
+    chart_version: "{{ addons_ingress_nginx_chart_version }}"
+    release_namespace: "{{ addons_ingress_nginx_namespace }}"
+    create_namespace: true
+    wait: true
+    wait_timeout: 300
+    values:
+      controller:
+        replicaCount: 2
+        service:
+          annotations:
+            service.beta.kubernetes.io/aws-load-balancer-type: nlb
+            service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+        extraArgs:
+          default-ssl-certificate: "{{ addons_wildcard_cert_namespace }}/wildcard-tls"
+        nodeSelector:
+          workload: system
+        admissionWebhooks:
+          enabled: true
+  register: _ingress_nginx
+  notify: Wait for ingress-nginx to be ready
+  tags: [addons, ingress]
+
+- name: "addons : Flush handlers — wait for ingress-nginx"
+  ansible.builtin.meta: flush_handlers
+  tags: [addons, ingress]
+
+# =========================================================================
+# 2. WILDCARD DNS — *.preview.domain → Load Balancer
+# =========================================================================
+- name: "addons : Get ingress-nginx LoadBalancer hostname"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Service
+    name: ingress-nginx-controller
+    namespace: "{{ addons_ingress_nginx_namespace }}"
+  register: _ingress_svc
+  retries: 10
+  delay: 15
+  until: >-
+    _ingress_svc.resources | length > 0 and
+    _ingress_svc.resources[0].status.loadBalancer.ingress is defined and
+    _ingress_svc.resources[0].status.loadBalancer.ingress | length > 0
+  tags: [addons, dns]
+
+- name: "addons : Set LB hostname fact"
+  ansible.builtin.set_fact:
+    _lb_hostname: >-
+      {{ _ingress_svc.resources[0].status.loadBalancer.ingress[0].hostname
+         | default(_ingress_svc.resources[0].status.loadBalancer.ingress[0].ip, true) }}
+  tags: [addons, dns]
+
+- name: "addons : Create wildcard DNS record"
+  amazon.aws.route53:
+    state: present
+    zone: "{{ addons_domain }}"
+    record: "*.{{ addons_preview_domain }}"
+    type: CNAME
+    value: "{{ _lb_hostname }}"
+    ttl: 300
+    overwrite: true
+    wait: true
+  when: addons_route53_hosted_zone_id | length > 0
+  tags: [addons, dns]
+
+# =========================================================================
+# 3. CERT-MANAGER
+# =========================================================================
+- name: "addons : Create cert-manager IRSA IAM role"
+  amazon.aws.iam_role:
+    name: "{{ addons_cert_manager_irsa_role_name }}"
+    assume_role_policy_document: |
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Principal": {
+              "Federated": "arn:aws:iam::{{ aws_account_id }}:oidc-provider/{{ eks_oidc_issuer | regex_replace('^https://', '') }}"
+            },
+            "Action": "sts:AssumeRoleWithWebIdentity",
+            "Condition": {
+              "StringEquals": {
+                "{{ eks_oidc_issuer | regex_replace('^https://', '') }}:sub": "system:serviceaccount:{{ addons_cert_manager_namespace }}:cert-manager"
+              }
+            }
+          }
+        ]
+      }
+    state: present
+    tags: "{{ addons_tags }}"
+  register: _cert_manager_irsa_role
+  when: eks_oidc_issuer is defined
+  tags: [addons, certmanager, iam]
+
+- name: "addons : Attach Route 53 policy to cert-manager IRSA role"
+  amazon.aws.iam_policy:
+    iam_type: role
+    iam_name: "{{ addons_cert_manager_irsa_role_name }}"
+    policy_name: "{{ project_name }}-cert-manager-route53"
+    state: present
+    policy_json: |
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": [
+              "route53:GetChange",
+              "route53:ChangeResourceRecordSets",
+              "route53:ListResourceRecordSets"
+            ],
+            "Resource": [
+              "arn:aws:route53:::hostedzone/{{ addons_route53_hosted_zone_id }}",
+              "arn:aws:route53:::change/*"
+            ]
+          },
+          {
+            "Effect": "Allow",
+            "Action": "route53:ListHostedZonesByName",
+            "Resource": "*"
+          }
+        ]
+      }
+  when: addons_route53_hosted_zone_id | length > 0
+  tags: [addons, certmanager, iam]
+
+- name: "addons : Install cert-manager"
+  kubernetes.core.helm:
+    name: cert-manager
+    chart_ref: cert-manager
+    chart_repo_url: https://charts.jetstack.io
+    chart_version: "{{ addons_cert_manager_chart_version }}"
+    release_namespace: "{{ addons_cert_manager_namespace }}"
+    create_namespace: true
+    wait: true
+    wait_timeout: 300
+    values:
+      installCRDs: true
+      serviceAccount:
+        annotations:
+          eks.amazonaws.com/role-arn: "{{ _cert_manager_irsa_role.iam_role.arn | default('') }}"
+      nodeSelector:
+        workload: system
+  notify: Wait for cert-manager webhook
+  tags: [addons, certmanager]
+
+- name: "addons : Flush handlers — wait for cert-manager"
+  ansible.builtin.meta: flush_handlers
+  tags: [addons, certmanager]
+
+- name: "addons : Pause for cert-manager CRDs to register"
+  ansible.builtin.pause:
+    seconds: 15
+  tags: [addons, certmanager]
+
+# =========================================================================
+# 3b. CLUSTER ISSUER (Let's Encrypt DNS-01 via Route 53)
+# =========================================================================
+- name: "addons : Create ClusterIssuer for Let's Encrypt"
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'cluster-issuer.yml.j2') | from_yaml }}"
+  tags: [addons, certmanager, issuer]
+
+# =========================================================================
+# 4. WILDCARD CERTIFICATE
+# =========================================================================
+- name: "addons : Create wildcard certificate"
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'wildcard-cert.yml.j2') | from_yaml }}"
+  tags: [addons, certmanager, tls]
+
+# =========================================================================
+# 5. KUBE-PROMETHEUS-STACK (Monitoring)
+# =========================================================================
+- name: "addons : Install kube-prometheus-stack"
+  kubernetes.core.helm:
+    name: kube-prometheus-stack
+    chart_ref: kube-prometheus-stack
+    chart_repo_url: https://prometheus-community.github.io/helm-charts
+    chart_version: "{{ addons_prometheus_chart_version }}"
+    release_namespace: "{{ addons_monitoring_namespace }}"
+    create_namespace: true
+    wait: true
+    wait_timeout: 600
+    values:
+      grafana:
+        adminPassword: "{{ addons_grafana_admin_password }}"
+        sidecar:
+          dashboards:
+            enabled: true
+            label: grafana_dashboard
+            searchNamespace: ALL
+        nodeSelector:
+          workload: system
+      prometheus:
+        prometheusSpec:
+          nodeSelector:
+            workload: system
+          retention: 7d
+          storageSpec:
+            volumeClaimTemplate:
+              spec:
+                accessModes: ["ReadWriteOnce"]
+                resources:
+                  requests:
+                    storage: 20Gi
+      alertmanager:
+        alertmanagerSpec:
+          nodeSelector:
+            workload: system
+  tags: [addons, monitoring]
+
+# =========================================================================
+# 6. KYVERNO + POLICIES
+# =========================================================================
+- name: "addons : Install Kyverno"
+  kubernetes.core.helm:
+    name: kyverno
+    chart_ref: kyverno
+    chart_repo_url: https://kyverno.github.io/kyverno
+    chart_version: "{{ addons_kyverno_chart_version }}"
+    release_namespace: "{{ addons_kyverno_namespace }}"
+    create_namespace: true
+    wait: true
+    wait_timeout: 300
+    values:
+      admissionController:
+        replicas: 2
+        nodeSelector:
+          workload: system
+      backgroundController:
+        nodeSelector:
+          workload: system
+      cleanupController:
+        nodeSelector:
+          workload: system
+      reportsController:
+        nodeSelector:
+          workload: system
+  notify: Wait for Kyverno to be ready
+  tags: [addons, kyverno]
+
+- name: "addons : Flush handlers — wait for Kyverno"
+  ansible.builtin.meta: flush_handlers
+  tags: [addons, kyverno]
+
+- name: "addons : Apply Kyverno policies"
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'kyverno-policies.yml.j2') | from_yaml_all | list }}"
+  tags: [addons, kyverno, policies]
+
+# =========================================================================
+# 7. CLUSTER AUTOSCALER
+# =========================================================================
+- name: "addons : Install Cluster Autoscaler"
+  kubernetes.core.helm:
+    name: cluster-autoscaler
+    chart_ref: cluster-autoscaler
+    chart_repo_url: https://kubernetes.github.io/autoscaler
+    chart_version: "{{ addons_autoscaler_chart_version }}"
+    release_namespace: "{{ addons_autoscaler_namespace }}"
+    wait: true
+    wait_timeout: 300
+    values:
+      autoDiscovery:
+        clusterName: "{{ cluster_name }}"
+      awsRegion: "{{ aws_region }}"
+      nodeSelector:
+        workload: system
+      extraArgs:
+        scale-down-delay-after-add: "5m"
+        scale-down-unneeded-time: "5m"
+        skip-nodes-with-local-storage: "false"
+        balance-similar-node-groups: "true"
+        expander: least-waste
+  tags: [addons, autoscaler]
+
+- name: "addons : Platform add-ons installation complete"
+  ansible.builtin.debug:
+    msg: |
+      All platform add-ons installed:
+        ✅ ingress-nginx ({{ addons_ingress_nginx_namespace }})
+        ✅ Wildcard DNS (*.{{ addons_preview_domain }})
+        ✅ cert-manager ({{ addons_cert_manager_namespace }})
+        ✅ Wildcard TLS certificate
+        ✅ kube-prometheus-stack ({{ addons_monitoring_namespace }})
+        ✅ Kyverno ({{ addons_kyverno_namespace }}) — {{ addons_kyverno_policy_mode }} mode
+        ✅ Cluster Autoscaler
+  tags: [addons]
+

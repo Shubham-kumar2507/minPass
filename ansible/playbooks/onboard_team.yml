@@ -1,0 +1,228 @@
+---
+# =============================================================================
+# MiniPaaS — Onboard Team
+# =============================================================================
+# Creates dev and staging namespaces for a team with resource quotas,
+# RBAC roles, and a Grafana dashboard.
+#
+# Usage:
+#   ansible-playbook playbooks/onboard_team.yml -e team=backend
+# =============================================================================
+
+- name: "MiniPaaS — Onboard Team"
+  hosts: localhost
+  connection: local
+  gather_facts: true
+
+  pre_tasks:
+    - name: Validate required extra vars
+      ansible.builtin.assert:
+        that:
+          - team is defined and team | length > 0
+        fail_msg: "Missing required variable: team. Usage: -e team=backend"
+        quiet: true
+      tags: [always]
+
+    - name: Display onboarding info
+      ansible.builtin.debug:
+        msg: |
+          ═══════════════════════════════════════════
+          Onboarding Team: {{ team }}
+          ───────────────────────────────────────────
+          Namespaces: {{ team }}-dev, {{ team }}-staging
+          ═══════════════════════════════════════════
+      tags: [always]
+
+  tasks:
+    # -------------------------------------------------------------------------
+    # Create team namespaces (dev + staging)
+    # -------------------------------------------------------------------------
+    - name: Create team namespaces
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ team }}-{{ item.env }}"
+            labels:
+              platform/team: "{{ team }}"
+              platform/type: "{{ item.env }}"
+              app.kubernetes.io/managed-by: ansible
+      loop:
+        - { env: dev }
+        - { env: staging }
+      loop_control:
+        label: "{{ team }}-{{ item.env }}"
+      tags: [namespace]
+
+    # -------------------------------------------------------------------------
+    # Apply ResourceQuotas
+    # -------------------------------------------------------------------------
+    - name: Apply resource quotas for team namespaces
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: ResourceQuota
+          metadata:
+            name: "{{ team }}-quota"
+            namespace: "{{ team }}-{{ item.env }}"
+          spec:
+            hard:
+              requests.cpu: "{{ item.quota.cpu }}"
+              requests.memory: "{{ item.quota.memory }}"
+              pods: "{{ item.quota.pods }}"
+      loop:
+        - env: dev
+          quota: "{{ team_quota.dev }}"
+        - env: staging
+          quota: "{{ team_quota.staging }}"
+      loop_control:
+        label: "{{ team }}-{{ item.env }}"
+      tags: [quota]
+
+    # -------------------------------------------------------------------------
+    # RBAC — Role for team members
+    # -------------------------------------------------------------------------
+    - name: Create team Role in each namespace
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: Role
+          metadata:
+            name: "{{ team }}-developer"
+            namespace: "{{ team }}-{{ item }}"
+          rules:
+            - apiGroups: ["", "apps", "batch", "networking.k8s.io"]
+              resources:
+                - pods
+                - pods/log
+                - pods/exec
+                - deployments
+                - replicasets
+                - services
+                - configmaps
+                - secrets
+                - jobs
+                - cronjobs
+                - ingresses
+              verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+            - apiGroups: [""]
+              resources: ["events"]
+              verbs: ["get", "list", "watch"]
+      loop: [dev, staging]
+      loop_control:
+        label: "{{ team }}-{{ item }}"
+      tags: [rbac]
+
+    # -------------------------------------------------------------------------
+    # RBAC — RoleBinding for team group
+    # -------------------------------------------------------------------------
+    - name: Create team RoleBinding in each namespace
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: "{{ team }}-developer-binding"
+            namespace: "{{ team }}-{{ item }}"
+          subjects:
+            - kind: Group
+              name: "{{ team }}-developers"
+              apiGroup: rbac.authorization.k8s.io
+          roleRef:
+            kind: Role
+            name: "{{ team }}-developer"
+            apiGroup: rbac.authorization.k8s.io
+      loop: [dev, staging]
+      loop_control:
+        label: "{{ team }}-{{ item }}"
+      tags: [rbac]
+
+    # -------------------------------------------------------------------------
+    # Grafana Dashboard ConfigMap (auto-discovered by Grafana sidecar)
+    # -------------------------------------------------------------------------
+    - name: Create Grafana dashboard ConfigMap for team
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: "grafana-dashboard-{{ team }}"
+            namespace: "{{ monitoring_namespace }}"
+            labels:
+              grafana_dashboard: "1"
+              platform/team: "{{ team }}"
+          data:
+            team-dashboard.json: |
+              {
+                "annotations": { "list": [] },
+                "editable": true,
+                "fiscalYearStartMonth": 0,
+                "graphTooltip": 0,
+                "id": null,
+                "links": [],
+                "liveNow": false,
+                "panels": [
+                  {
+                    "title": "CPU Usage — {{ team }}",
+                    "type": "timeseries",
+                    "datasource": { "type": "prometheus", "uid": "prometheus" },
+                    "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+                    "targets": [
+                      {
+                        "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=~\"{{ team }}-.*\"}[5m])) by (pod)",
+                        "legendFormat": "{% raw %}{{ pod }}{% endraw %}"
+                      }
+                    ]
+                  },
+                  {
+                    "title": "Memory Usage — {{ team }}",
+                    "type": "timeseries",
+                    "datasource": { "type": "prometheus", "uid": "prometheus" },
+                    "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+                    "targets": [
+                      {
+                        "expr": "sum(container_memory_working_set_bytes{namespace=~\"{{ team }}-.*\"}) by (pod)",
+                        "legendFormat": "{% raw %}{{ pod }}{% endraw %}"
+                      }
+                    ]
+                  },
+                  {
+                    "title": "Pod Count — {{ team }}",
+                    "type": "stat",
+                    "datasource": { "type": "prometheus", "uid": "prometheus" },
+                    "gridPos": { "h": 4, "w": 24, "x": 0, "y": 8 },
+                    "targets": [
+                      {
+                        "expr": "count(kube_pod_info{namespace=~\"{{ team }}-.*\"})"
+                      }
+                    ]
+                  }
+                ],
+                "refresh": "30s",
+                "schemaVersion": 39,
+                "style": "dark",
+                "tags": ["minipaas", "{{ team }}"],
+                "templating": { "list": [] },
+                "time": { "from": "now-1h", "to": "now" },
+                "title": "Team {{ team }} — Overview",
+                "uid": "minipaas-{{ team }}"
+              }
+      tags: [grafana, dashboard]
+
+  post_tasks:
+    - name: Team onboarding complete
+      ansible.builtin.debug:
+        msg: |
+          ✅ Team {{ team }} onboarded successfully.
+          ───────────────────────────────────────────
+          Namespaces:   {{ team }}-dev, {{ team }}-staging
+          RBAC Group:   {{ team }}-developers
+          Dashboard:    Team {{ team }} — Overview
+          ───────────────────────────────────────────
+      tags: [always]

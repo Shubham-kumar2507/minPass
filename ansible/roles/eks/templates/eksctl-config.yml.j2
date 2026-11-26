@@ -1,0 +1,72 @@
+# =============================================================================
+# eksctl cluster configuration — rendered by Ansible
+# =============================================================================
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: {{ eks_cluster_name }}
+  region: {{ aws_region }}
+  version: "{{ eks_cluster_version }}"
+  tags:
+{% for key, value in eks_tags.items() %}
+    {{ key }}: "{{ value }}"
+{% endfor %}
+
+vpc:
+  id: {{ vpc_id }}
+  subnets:
+    public:
+{% for subnet in _subnets.results %}
+      {{ subnet.subnet.availability_zone }}:
+        id: {{ subnet.subnet.id }}
+{% endfor %}
+
+iam:
+  withOIDC: true
+  serviceRoleARN: {{ _cluster_role.iam_role.arn }}
+
+managedNodeGroups:
+  # --- System node group (on-demand, always-on) ---
+  - name: {{ eks_system_node_group.name }}
+    instanceTypes:
+{% for it in eks_system_node_group.instance_types %}
+      - {{ it }}
+{% endfor %}
+    desiredCapacity: {{ eks_system_node_group.desired_size }}
+    minSize: {{ eks_system_node_group.min_size }}
+    maxSize: {{ eks_system_node_group.max_size }}
+    capacityType: {{ eks_system_node_group.capacity_type }}
+    labels:
+      workload: {{ eks_system_node_group.labels.workload }}
+    iam:
+      nodeRoleARN: {{ _node_role.iam_role.arn }}
+    tags:
+{% for key, value in eks_tags.items() %}
+      {{ key }}: "{{ value }}"
+{% endfor %}
+
+  # --- Preview node group (Spot, scale-to-zero) ---
+  - name: {{ eks_preview_node_group.name }}
+    instanceTypes:
+{% for it in eks_preview_node_group.instance_types %}
+      - {{ it }}
+{% endfor %}
+    desiredCapacity: {{ eks_preview_node_group.desired_size }}
+    minSize: {{ eks_preview_node_group.min_size }}
+    maxSize: {{ eks_preview_node_group.max_size }}
+    capacityType: {{ eks_preview_node_group.capacity_type }}
+    labels:
+      workload: {{ eks_preview_node_group.labels.workload }}
+    taints:
+{% for taint in eks_preview_node_group.taints %}
+      - key: {{ taint.key }}
+        value: "{{ taint.value }}"
+        effect: {{ taint.effect }}
+{% endfor %}
+    iam:
+      nodeRoleARN: {{ _node_role.iam_role.arn }}
+    tags:
+{% for key, value in eks_tags.items() %}
+      {{ key }}: "{{ value }}"
+{% endfor %}

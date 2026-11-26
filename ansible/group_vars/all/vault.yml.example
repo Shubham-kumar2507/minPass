@@ -1,0 +1,20 @@
+---
+# =============================================================================
+# Ansible Vault — Example
+# =============================================================================
+# Copy this file to vault.yml and encrypt it:
+#
+#   cp vault.yml.example vault.yml
+#   ansible-vault encrypt vault.yml
+#
+# Required secrets:
+# =============================================================================
+
+vault_route53_hosted_zone_id: "Z0123456789ABCDEFGHIJ"
+vault_letsencrypt_email: "admin@yourplatform.dev"
+vault_grafana_admin_password: "changeme-to-strong-password"
+
+# Optional — only needed if NOT using OIDC/instance profiles
+# vault_aws_access_key_id: "AKIAIOSFODNN7EXAMPLE"
+# vault_aws_secret_access_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+

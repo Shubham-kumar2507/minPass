@@ -1,0 +1,59 @@
+---
+# =============================================================================
+# MiniPaaS — Platform Services Playbook
+# =============================================================================
+# Installs cluster add-ons on top of the EKS foundation:
+#   ingress-nginx, cert-manager, monitoring, Kyverno, Cluster Autoscaler.
+#
+# Prerequisites: 01_foundation.yml must have completed successfully.
+#
+# Usage:
+#   ansible-playbook playbooks/02_platform.yml
+#   ansible-playbook playbooks/02_platform.yml --tags ingress
+#   ansible-playbook playbooks/02_platform.yml --tags monitoring
+# =============================================================================
+
+- name: "MiniPaaS — Install Platform Services"
+  hosts: localhost
+  connection: local
+  gather_facts: true
+
+  pre_tasks:
+    - name: Validate kubeconfig is available
+      ansible.builtin.command:
+        cmd: kubectl cluster-info
+      register: _cluster_info
+      changed_when: false
+      failed_when: _cluster_info.rc != 0
+      tags: [always]
+
+    - name: Display platform deployment info
+      ansible.builtin.debug:
+        msg: |
+          ═══════════════════════════════════════════
+          MiniPaaS Platform Services Deployment
+          ───────────────────────────────────────────
+          Cluster:        {{ cluster_name }}
+          Domain:         {{ domain }}
+          Preview Domain: {{ preview_domain }}
+          ═══════════════════════════════════════════
+      tags: [always]
+
+  roles:
+    - role: addons
+      tags: [addons, platform]
+
+  post_tasks:
+    - name: Platform services deployment summary
+      ansible.builtin.debug:
+        msg: |
+          ✅ Platform services installed successfully.
+          ───────────────────────────────────────────
+          Ingress:        {{ ingress_nginx_namespace }}
+          Cert-Manager:   {{ cert_manager_namespace }}
+          Monitoring:     {{ monitoring_namespace }}
+          Kyverno:        {{ kyverno_namespace }}
+          ───────────────────────────────────────────
+          Platform is ready for preview environments.
+          Next: ansible-playbook playbooks/create_preview.yml -e '...'
+      tags: [always]

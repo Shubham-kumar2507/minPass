@@ -1,0 +1,42 @@
+---
+# =============================================================================
+# Preview Environment Role — Default Variables
+# =============================================================================
+
+# Chart location (relative to ansible/ directory)
+preview_chart_path: "{{ playbook_dir }}/../../charts/preview-app"
+
+# Image configuration
+preview_image_repo: "{{ image_repo | default(ecr_repo_uri | default('')) }}"
+preview_image_tag: "{{ image_tag }}"
+
+# Hostname for the preview environment
+preview_host: "{{ app }}-pr-{{ pr_number }}.{{ preview_domain }}"
+
+# Application port
+preview_port: 8080
+
+# Resources
+preview_resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# HPA settings
+preview_hpa_enabled: true
+preview_hpa_min_replicas: 1
+preview_hpa_max_replicas: 3
+preview_hpa_target_cpu: 80
+
+# Environment variables injected into the app
+preview_env_vars:
+  - name: PR_NUMBER
+    value: "{{ pr_number | string }}"
+  - name: APP_NAME
+    value: "{{ app }}"
+  - name: TEAM
+    value: "{{ team | default('default') }}"
+

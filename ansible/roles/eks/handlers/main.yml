@@ -1,0 +1,13 @@
+---
+# =============================================================================
+# EKS Role — Handlers
+# =============================================================================
+
+- name: Verify cluster connectivity
+  ansible.builtin.command:
+    cmd: kubectl get nodes
+  register: _kubectl_nodes
+  changed_when: false
+  retries: 5
+  delay: 10
+  until: _kubectl_nodes.rc == 0

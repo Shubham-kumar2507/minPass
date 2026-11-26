@@ -1,0 +1,12 @@
+---
+# =============================================================================
+# Network Role — Default Variables
+# =============================================================================
+
+network_state: present
+
+# VPC settings (overridden from group_vars)
+network_vpc_cidr: "{{ vpc_cidr }}"
+network_vpc_name: "{{ vpc_name }}"
+network_public_subnets: "{{ public_subnets }}"
+network_tags: "{{ common_tags }}"

@@ -1,0 +1,227 @@
+---
+# =============================================================================
+# EKS Role — Tasks
+# =============================================================================
+# Creates EKS cluster with IAM roles, node groups, and kubeconfig setup.
+# Supports both community.aws.eks_cluster and eksctl fallback.
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# IAM — Cluster Service Role
+# ---------------------------------------------------------------------------
+- name: "eks : Create EKS cluster IAM role"
+  amazon.aws.iam_role:
+    name: "{{ eks_cluster_role_name }}"
+    assume_role_policy_document: "{{ lookup('template', 'cluster-role.json.j2') }}"
+    managed_policies:
+      - arn:aws:iam::aws:policy/AmazonEKSClusterPolicy
+      - arn:aws:iam::aws:policy/AmazonEKSVPCResourceController
+    state: "{{ eks_state }}"
+    tags: "{{ eks_tags }}"
+  register: _cluster_role
+  tags: [eks, iam]
+
+# ---------------------------------------------------------------------------
+# IAM — Node Instance Role
+# ---------------------------------------------------------------------------
+- name: "eks : Create EKS node IAM role"
+  amazon.aws.iam_role:
+    name: "{{ eks_node_role_name }}"
+    assume_role_policy_document: "{{ lookup('template', 'node-role.json.j2') }}"
+    managed_policies:
+      - arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
+      - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+      - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+      - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+    state: "{{ eks_state }}"
+    tags: "{{ eks_tags }}"
+  register: _node_role
+  tags: [eks, iam]
+
+# ---------------------------------------------------------------------------
+# Wait for IAM propagation
+# ---------------------------------------------------------------------------
+- name: "eks : Wait for IAM role propagation"
+  ansible.builtin.pause:
+    seconds: 10
+  when: _cluster_role.changed or _node_role.changed
+  tags: [eks, iam]
+
+# ---------------------------------------------------------------------------
+# EKS Cluster — try community.aws first, fall back to eksctl
+# ---------------------------------------------------------------------------
+- name: "eks : Create EKS cluster"
+  block:
+    - name: "eks : Create EKS cluster via community.aws"
+      community.aws.eks_cluster:
+        name: "{{ eks_cluster_name }}"
+        version: "{{ eks_cluster_version }}"
+        role_arn: "{{ _cluster_role.iam_role.arn }}"
+        subnets: "{{ subnet_ids }}"
+        security_groups: []
+        region: "{{ aws_region }}"
+        state: "{{ eks_state }}"
+        wait: "{{ eks_wait }}"
+        wait_timeout: "{{ eks_wait_timeout }}"
+        tags: "{{ eks_tags }}"
+      register: _eks_cluster
+      tags: [eks, cluster]
+
+  rescue:
+    - name: "eks : community.aws.eks_cluster failed — falling back to eksctl"
+      ansible.builtin.debug:
+        msg: "community.aws.eks_cluster unavailable or failed. Using eksctl."
+
+    - name: "eks : Render eksctl config"
+      ansible.builtin.template:
+        src: eksctl-config.yml.j2
+        dest: "/tmp/eksctl-{{ eks_cluster_name }}.yml"
+        mode: "0644"
+      tags: [eks, cluster]
+
+    - name: "eks : Check if cluster already exists"
+      ansible.builtin.command:
+        cmd: "eksctl get cluster --name {{ eks_cluster_name }} --region {{ aws_region }}"
+      register: _eksctl_check
+      changed_when: false
+      failed_when: false
+      tags: [eks, cluster]
+
+    - name: "eks : Create cluster via eksctl"
+      ansible.builtin.command:
+        cmd: "eksctl create cluster -f /tmp/eksctl-{{ eks_cluster_name }}.yml"
+      when: _eksctl_check.rc != 0
+      register: _eksctl_create
+      changed_when: _eksctl_create.rc == 0
+      tags: [eks, cluster]
+
+  tags: [eks, cluster]
+
+# ---------------------------------------------------------------------------
+# Managed Node Groups
+# ---------------------------------------------------------------------------
+- name: "eks : Create system node group"
+  block:
+    - name: "eks : Check if system node group exists"
+      ansible.builtin.command:
+        cmd: >-
+          aws eks describe-nodegroup
+          --cluster-name {{ eks_cluster_name }}
+          --nodegroup-name {{ eks_system_node_group.name }}
+          --region {{ aws_region }}
+      register: _system_ng_check
+      changed_when: false
+      failed_when: false
+
+    - name: "eks : Create system managed node group"
+      ansible.builtin.command:
+        cmd: >-
+          aws eks create-nodegroup
+          --cluster-name {{ eks_cluster_name }}
+          --nodegroup-name {{ eks_system_node_group.name }}
+          --node-role {{ _node_role.iam_role.arn }}
+          --subnets {{ subnet_ids | join(' ') }}
+          --instance-types {{ eks_system_node_group.instance_types | join(' ') }}
+          --scaling-config minSize={{ eks_system_node_group.min_size }},maxSize={{ eks_system_node_group.max_size }},desiredSize={{ eks_system_node_group.desired_size }}
+          --capacity-type {{ eks_system_node_group.capacity_type }}
+          --labels workload={{ eks_system_node_group.labels.workload }}
+          --region {{ aws_region }}
+      when: _system_ng_check.rc != 0
+      register: _system_ng_create
+      changed_when: _system_ng_create.rc == 0
+  tags: [eks, nodegroups]
+
+- name: "eks : Create preview node group"
+  block:
+    - name: "eks : Check if preview node group exists"
+      ansible.builtin.command:
+        cmd: >-
+          aws eks describe-nodegroup
+          --cluster-name {{ eks_cluster_name }}
+          --nodegroup-name {{ eks_preview_node_group.name }}
+          --region {{ aws_region }}
+      register: _preview_ng_check
+      changed_when: false
+      failed_when: false
+
+    - name: "eks : Create preview managed node group (Spot)"
+      ansible.builtin.command:
+        cmd: >-
+          aws eks create-nodegroup
+          --cluster-name {{ eks_cluster_name }}
+          --nodegroup-name {{ eks_preview_node_group.name }}
+          --node-role {{ _node_role.iam_role.arn }}
+          --subnets {{ subnet_ids | join(' ') }}
+          --instance-types {{ eks_preview_node_group.instance_types | join(' ') }}
+          --scaling-config minSize={{ eks_preview_node_group.min_size }},maxSize={{ eks_preview_node_group.max_size }},desiredSize={{ eks_preview_node_group.desired_size }}
+          --capacity-type {{ eks_preview_node_group.capacity_type }}
+          --labels workload={{ eks_preview_node_group.labels.workload }}
+          --taints key={{ eks_preview_node_group.taints[0].key }},value={{ eks_preview_node_group.taints[0].value }},effect={{ eks_preview_node_group.taints[0].effect }}
+          --region {{ aws_region }}
+      when: _preview_ng_check.rc != 0
+      register: _preview_ng_create
+      changed_when: _preview_ng_create.rc == 0
+  tags: [eks, nodegroups]
+
+# ---------------------------------------------------------------------------
+# Wait for node groups to become ACTIVE
+# ---------------------------------------------------------------------------
+- name: "eks : Wait for node groups to become active"
+  ansible.builtin.command:
+    cmd: >-
+      aws eks wait nodegroup-active
+      --cluster-name {{ eks_cluster_name }}
+      --nodegroup-name {{ item }}
+      --region {{ aws_region }}
+  loop:
+    - "{{ eks_system_node_group.name }}"
+    - "{{ eks_preview_node_group.name }}"
+  changed_when: false
+  when: (_system_ng_create is defined and _system_ng_create.changed | default(false)) or
+        (_preview_ng_create is defined and _preview_ng_create.changed | default(false))
+  tags: [eks, nodegroups]
+
+# ---------------------------------------------------------------------------
+# Update kubeconfig
+# ---------------------------------------------------------------------------
+- name: "eks : Update kubeconfig"
+  ansible.builtin.command:
+    cmd: >-
+      aws eks update-kubeconfig
+      --name {{ eks_cluster_name }}
+      --region {{ aws_region }}
+      --alias {{ eks_cluster_name }}
+  changed_when: true
+  notify: Verify cluster connectivity
+  tags: [eks, kubeconfig]
+
+# ---------------------------------------------------------------------------
+# Register outputs for downstream roles
+# ---------------------------------------------------------------------------
+- name: "eks : Get cluster details"
+  ansible.builtin.command:
+    cmd: >-
+      aws eks describe-cluster
+      --name {{ eks_cluster_name }}
+      --region {{ aws_region }}
+      --query 'cluster.{endpoint:endpoint,arn:arn,oidcIssuer:identity.oidc.issuer}'
+      --output json
+  register: _eks_details_raw
+  changed_when: false
+  tags: [eks, cluster]
+
+- name: "eks : Parse and register cluster outputs"
+  ansible.builtin.set_fact:
+    eks_cluster_endpoint: "{{ (_eks_details_raw.stdout | from_json).endpoint }}"
+    eks_cluster_arn: "{{ (_eks_details_raw.stdout | from_json).arn }}"
+    eks_oidc_issuer: "{{ (_eks_details_raw.stdout | from_json).oidcIssuer }}"
+  tags: [eks, cluster]
+
+- name: "eks : Display cluster info"
+  ansible.builtin.debug:
+    msg: |
+      EKS Cluster ready:
+        Name:     {{ eks_cluster_name }}
+        Endpoint: {{ eks_cluster_endpoint }}
+        OIDC:     {{ eks_oidc_issuer }}
+  tags: [eks]

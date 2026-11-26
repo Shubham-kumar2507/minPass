@@ -1,0 +1,53 @@
+---
+# =============================================================================
+# MiniPaaS — Destroy Preview Environment
+# =============================================================================
+# Tears down a preview environment by deleting its namespace.
+#
+# Usage:
+#   ansible-playbook playbooks/destroy_preview.yml \
+#     -e pr_number=42 \
+#     -e app=myapp
+# =============================================================================
+
+- name: "MiniPaaS — Destroy Preview Environment"
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  pre_tasks:
+    - name: Validate required extra vars
+      ansible.builtin.assert:
+        that:
+          - pr_number is defined
+          - app is defined
+        fail_msg: >
+          Missing required variables. Usage:
+          ansible-playbook destroy_preview.yml -e pr_number=42 -e app=myapp
+        quiet: true
+      tags: [always]
+
+    - name: Set preview namespace name
+      ansible.builtin.set_fact:
+        preview_namespace: "preview-{{ app }}-pr-{{ pr_number }}"
+      tags: [always]
+
+  tasks:
+    - name: Delete preview namespace
+      kubernetes.core.k8s:
+        api_version: v1
+        kind: Namespace
+        name: "{{ preview_namespace }}"
+        state: absent
+        wait: true
+        wait_timeout: 120
+      tags: [destroy, namespace]
+
+    - name: Preview environment destroyed
+      ansible.builtin.debug:
+        msg: |
+          🗑️  Preview environment destroyed.
+          ───────────────────────────────────────────
+          Namespace: {{ preview_namespace }}
+          ───────────────────────────────────────────
+      tags: [always]

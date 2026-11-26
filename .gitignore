@@ -1,0 +1,58 @@
+# Dependencies
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.eggs/
+venv/
+.venv/
+node_modules/
+
+# Ansible
+*.retry
+ansible/group_vars/all/vault.yml
+
+# Secrets & credentials
+.env
+.env.*
+*.pem
+*.key
+*.crt
+!charts/**/*.yaml
+
+# Kubeconfig
+kubeconfig
+kubeconfig.*
+.kube/
+
+# Terraform (in case)
+*.tfstate
+*.tfstate.backup
+.terraform/
+.terraform.lock.hcl
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Build artifacts
+dist/
+build/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Temporary files
+/tmp/
+*.tmp
+*.log
+

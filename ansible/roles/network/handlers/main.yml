@@ -1,0 +1,10 @@
+---
+# =============================================================================
+# Network Role — Handlers
+# =============================================================================
+
+# Placeholder — network resources are managed declaratively and don't need
+# restart-style handlers. Kept for role structure completeness.
+- name: Refresh VPC facts
+  ansible.builtin.debug:
+    msg: "VPC facts refreshed."

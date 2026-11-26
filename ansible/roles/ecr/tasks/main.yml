@@ -1,0 +1,39 @@
+---
+# =============================================================================
+# ECR Role — Tasks
+# =============================================================================
+# Creates an ECR repository with a lifecycle policy that expires untagged
+# images after a configurable number of days.
+# =============================================================================
+
+- name: "ecr : Create ECR repository"
+  community.aws.ecs_ecr:
+    name: "{{ ecr_repo_name }}"
+    region: "{{ aws_region }}"
+    state: "{{ ecr_state }}"
+    image_tag_mutability: "{{ ecr_image_tag_mutability }}"
+    scan_on_push: "{{ ecr_scan_on_push }}"
+    lifecycle_policy:
+      rules:
+        - rulePriority: 1
+          description: "Expire untagged images after {{ ecr_lifecycle_untagged_expire_days }} days"
+          selection:
+            tagStatus: untagged
+            countType: sinceImagePushed
+            countUnit: days
+            countNumber: "{{ ecr_lifecycle_untagged_expire_days | int }}"
+          action:
+            type: expire
+  register: _ecr_repo
+  tags: [ecr, registry]
+
+- name: "ecr : Store ECR repository URI"
+  ansible.builtin.set_fact:
+    ecr_repo_uri: "{{ _ecr_repo.repository.repositoryUri | default('') }}"
+  when: _ecr_repo is defined and _ecr_repo.repository is defined
+  tags: [ecr, registry]
+
+- name: "ecr : Display ECR repository info"
+  ansible.builtin.debug:
+    msg: "ECR repository '{{ ecr_repo_name }}' ready. URI: {{ ecr_repo_uri | default('see AWS console') }}"
+  tags: [ecr]

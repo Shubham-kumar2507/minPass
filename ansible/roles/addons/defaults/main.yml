@@ -1,0 +1,47 @@
+---
+# =============================================================================
+# Addons Role — Default Variables
+# =============================================================================
+
+addons_state: present
+
+# Ingress NGINX
+addons_ingress_nginx_namespace: "{{ ingress_nginx_namespace }}"
+addons_ingress_nginx_chart_version: "{{ ingress_nginx_chart_version }}"
+
+# cert-manager
+addons_cert_manager_namespace: "{{ cert_manager_namespace }}"
+addons_cert_manager_chart_version: "{{ cert_manager_chart_version }}"
+addons_letsencrypt_email: "{{ letsencrypt_email }}"
+addons_cert_manager_irsa_role_name: "{{ project_name }}-cert-manager-irsa"
+
+# DNS
+addons_domain: "{{ domain }}"
+addons_preview_domain: "{{ preview_domain }}"
+addons_route53_hosted_zone_id: "{{ route53_hosted_zone_id }}"
+
+# Wildcard TLS
+addons_wildcard_cert_name: "{{ wildcard_cert_name }}"
+addons_wildcard_cert_namespace: "{{ wildcard_cert_namespace }}"
+
+# Monitoring
+addons_monitoring_namespace: "{{ monitoring_namespace }}"
+addons_prometheus_chart_version: "{{ prometheus_chart_version }}"
+addons_grafana_admin_password: "{{ vault_grafana_admin_password | default('admin') }}"
+
+# Kyverno
+addons_kyverno_namespace: "{{ kyverno_namespace }}"
+addons_kyverno_chart_version: "{{ kyverno_chart_version }}"
+addons_kyverno_policy_mode: "{{ kyverno_policy_mode }}"
+addons_kyverno_exclude_namespaces: "{{ kyverno_exclude_namespaces }}"
+
+# Cluster Autoscaler
+addons_autoscaler_namespace: "{{ autoscaler_namespace }}"
+addons_autoscaler_chart_version: "{{ autoscaler_chart_version }}"
+
+# ECR registry pattern for Kyverno image restriction
+addons_ecr_registry_pattern: "{{ aws_account_id }}.dkr.ecr.{{ aws_region }}.amazonaws.com/*"
+
+# Tags
+addons_tags: "{{ common_tags }}"
+

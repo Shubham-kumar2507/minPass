@@ -1,0 +1,29 @@
+---
+# =============================================================================
+# Tenant Role — Default Variables
+# =============================================================================
+
+# Namespace naming convention
+tenant_namespace: "{{ preview_namespace | default(app + '-pr-' + pr_number | string) }}"
+
+# Labels applied to preview namespaces
+tenant_labels:
+  platform/type: preview
+  platform/team: "{{ team | default('default') }}"
+  app.kubernetes.io/managed-by: ansible
+
+# TTL for preview environments (seconds)
+tenant_ttl_seconds: "{{ preview_ttl_seconds }}"
+
+# Resource quota
+tenant_resource_quota: "{{ preview_resource_quota }}"
+
+# Limit range
+tenant_limit_range: "{{ preview_limit_range }}"
+
+# Ingress namespace (for NetworkPolicy)
+tenant_ingress_namespace: "{{ ingress_nginx_namespace }}"
+
+# Tags
+tenant_tags: "{{ common_tags }}"
+

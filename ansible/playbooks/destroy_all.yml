@@ -1,0 +1,53 @@
+---
+# =============================================================================
+# MiniPaaS — Destroy All Infrastructure
+# =============================================================================
+# ⚠️  DANGER: Tears down the entire MiniPaaS platform in reverse order.
+# This is irreversible. All data will be lost.
+#
+# Usage:
+#   ansible-playbook playbooks/destroy_all.yml -e confirm_destroy=yes
+# =============================================================================
+
+- name: "MiniPaaS — Destroy All Infrastructure"
+  hosts: localhost
+  connection: local
+  gather_facts: true
+
+  pre_tasks:
+    - name: Require explicit destroy confirmation
+      ansible.builtin.assert:
+        that:
+          - confirm_destroy is defined
+          - confirm_destroy == "yes"
+        fail_msg: >
+          ⚠️  This will DESTROY the entire MiniPaaS platform.
+          To confirm, run with: -e confirm_destroy=yes
+        quiet: true
+      tags: [always]
+
+    - name: Display destruction warning
+      ansible.builtin.debug:
+        msg: |
+          ⚠️  ═══════════════════════════════════════════
+          ⚠️  DESTROYING ALL MINIPAAS INFRASTRUCTURE
+          ⚠️  ═══════════════════════════════════════════
+          ⚠️  Region:   {{ aws_region }}
+          ⚠️  Cluster:  {{ cluster_name }}
+          ⚠️  VPC:      {{ vpc_name }}
+          ⚠️  ═══════════════════════════════════════════
+      tags: [always]
+
+  roles:
+    - role: cleanup
+      tags: [cleanup, destroy]
+
+  post_tasks:
+    - name: Destruction complete
+      ansible.builtin.debug:
+        msg: |
+          🗑️  All MiniPaaS infrastructure has been destroyed.
+          ───────────────────────────────────────────
+          Region: {{ aws_region }}
+          ───────────────────────────────────────────
+      tags: [always]

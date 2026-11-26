@@ -1,0 +1,81 @@
+---
+# =============================================================================
+# Preview Environment Role — Tasks
+# =============================================================================
+# Deploys the application into the isolated preview namespace using the
+# generic preview-app Helm chart.
+# =============================================================================
+
+- name: "preview_env : Deploy preview app via Helm"
+  kubernetes.core.helm:
+    name: "{{ app }}-pr-{{ pr_number }}"
+    chart_ref: "{{ preview_chart_path }}"
+    release_namespace: "{{ tenant_namespace }}"
+    wait: true
+    wait_timeout: 300
+    values:
+      image:
+        repository: "{{ preview_image_repo }}"
+        tag: "{{ preview_image_tag }}"
+        pullPolicy: Always
+      host: "{{ preview_host }}"
+      port: "{{ preview_port }}"
+      replicas: 1
+      env: "{{ preview_env_vars }}"
+      resources: "{{ preview_resources }}"
+      hpa:
+        enabled: "{{ preview_hpa_enabled }}"
+        minReplicas: "{{ preview_hpa_min_replicas }}"
+        maxReplicas: "{{ preview_hpa_max_replicas }}"
+        targetCPUUtilization: "{{ preview_hpa_target_cpu }}"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+      tolerations:
+        - key: workload
+          value: preview
+          effect: NoSchedule
+      nodeSelector:
+        workload: preview
+  register: _helm_deploy
+  tags: [preview, deploy]
+
+- name: "preview_env : Wait for deployment rollout"
+  ansible.builtin.command:
+    cmd: >-
+      kubectl rollout status deployment/{{ app }}-pr-{{ pr_number }}-preview-app
+      -n {{ tenant_namespace }}
+      --timeout=180s
+  changed_when: false
+  tags: [preview, deploy]
+
+- name: "preview_env : Refresh expiry annotation on re-deploy"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ tenant_namespace }}"
+        annotations:
+          expires-at: "{{ '%s' | strftime((now(utc=true)).epoch + preview_ttl_seconds | int) }}"
+  tags: [preview, deploy]
+
+- name: "preview_env : Preview URL"
+  ansible.builtin.debug:
+    msg: |
+      ═══════════════════════════════════════════
+      🚀 Preview is live!
+      ───────────────────────────────────────────
+      URL:  https://{{ preview_host }}
+      ═══════════════════════════════════════════
+  tags: [preview]
+
+# Register the URL as a fact so the calling playbook/CI can use it
+- name: "preview_env : Register preview URL fact"
+  ansible.builtin.set_fact:
+    preview_url: "https://{{ preview_host }}"
+  tags: [preview]
+

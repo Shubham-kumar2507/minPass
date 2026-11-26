@@ -1,0 +1,56 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: preview-reaper
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: preview-reaper
+    app.kubernetes.io/part-of: minipaas
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: preview-reaper
+        spec:
+          serviceAccountName: preview-reaper
+          restartPolicy: Never
+          containers:
+            - name: reaper
+              image: bitnami/kubectl:latest
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -e
+                  echo "Starting preview environment reaper..."
+                  NOW=$(date +%s)
+                  NAMESPACES=$(kubectl get namespaces -l platform/type=preview -o json)
+                  echo "$NAMESPACES" | jq -r '.items[] | .metadata.name + " " + (.metadata.annotations["platform/expires-at"] // "0")' | while read NS EXPIRES; do
+                    if [ "$EXPIRES" = "0" ] || [ -z "$EXPIRES" ]; then
+                      echo "Namespace $NS has no expires-at annotation, skipping."
+                      continue
+                    fi
+                    if [ "$NOW" -gt "$EXPIRES" ]; then
+                      echo "Namespace $NS expired (expires-at=$EXPIRES, now=$NOW). Deleting..."
+                      kubectl delete namespace "$NS" --wait=false
+                      echo "Namespace $NS deletion initiated."
+                    else
+                      echo "Namespace $NS still valid (expires-at=$EXPIRES, now=$NOW)."
+                    fi
+                  done
+                  echo "Reaper run complete."
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 100m
+                  memory: 128Mi

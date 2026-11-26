@@ -1,0 +1,119 @@
+# =============================================================================
+# Kyverno Policies — rendered by Ansible
+# =============================================================================
+# Mode: {{ addons_kyverno_policy_mode }}
+# Excluded namespaces: {{ addons_kyverno_exclude_namespaces | join(', ') }}
+# =============================================================================
+
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-run-as-nonroot
+  annotations:
+    policies.kyverno.io/title: Require runAsNonRoot
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/description: >-
+      Containers must run as non-root users. This policy validates that
+      securityContext.runAsNonRoot is set to true.
+spec:
+  validationFailureAction: "{{ addons_kyverno_policy_mode }}"
+  background: true
+  rules:
+    - name: run-as-non-root
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+{% for ns in addons_kyverno_exclude_namespaces %}
+          - resources:
+              namespaces:
+                - "{{ ns }}"
+{% endfor %}
+      validate:
+        message: "Containers must set securityContext.runAsNonRoot to true."
+        pattern:
+          spec:
+            containers:
+              - securityContext:
+                  runAsNonRoot: true
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-pod-requests-limits
+  annotations:
+    policies.kyverno.io/title: Require Resource Requests and Limits
+    policies.kyverno.io/category: Best Practices
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/description: >-
+      All containers must specify resource requests and limits for CPU
+      and memory to ensure proper scheduling and prevent noisy neighbours.
+spec:
+  validationFailureAction: "{{ addons_kyverno_policy_mode }}"
+  background: true
+  rules:
+    - name: require-requests-limits
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+{% for ns in addons_kyverno_exclude_namespaces %}
+          - resources:
+              namespaces:
+                - "{{ ns }}"
+{% endfor %}
+      validate:
+        message: "All containers must have resource requests and limits for cpu and memory."
+        pattern:
+          spec:
+            containers:
+              - resources:
+                  requests:
+                    cpu: "?*"
+                    memory: "?*"
+                  limits:
+                    cpu: "?*"
+                    memory: "?*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: restrict-image-registries
+  annotations:
+    policies.kyverno.io/title: Restrict Image Registries
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Container images must come from the approved ECR registry.
+      This prevents pulling unvetted images from public registries.
+spec:
+  validationFailureAction: "{{ addons_kyverno_policy_mode }}"
+  background: true
+  rules:
+    - name: validate-registries
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+{% for ns in addons_kyverno_exclude_namespaces %}
+          - resources:
+              namespaces:
+                - "{{ ns }}"
+{% endfor %}
+      validate:
+        message: "Images must come from the approved ECR registry: {{ addons_ecr_registry_pattern }}"
+        pattern:
+          spec:
+            containers:
+              - image: "{{ addons_ecr_registry_pattern }}"
+

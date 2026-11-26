@@ -1,0 +1,29 @@
+---
+# =============================================================================
+# Addons Role — Handlers
+# =============================================================================
+
+- name: Wait for ingress-nginx to be ready
+  ansible.builtin.command:
+    cmd: >-
+      kubectl rollout status deployment ingress-nginx-controller
+      -n {{ addons_ingress_nginx_namespace }}
+      --timeout=120s
+  changed_when: false
+
+- name: Wait for cert-manager webhook
+  ansible.builtin.command:
+    cmd: >-
+      kubectl rollout status deployment cert-manager-webhook
+      -n {{ addons_cert_manager_namespace }}
+      --timeout=120s
+  changed_when: false
+
+- name: Wait for Kyverno to be ready
+  ansible.builtin.command:
+    cmd: >-
+      kubectl rollout status deployment kyverno-admission-controller
+      -n {{ addons_kyverno_namespace }}
+      --timeout=120s
+  changed_when: false
+

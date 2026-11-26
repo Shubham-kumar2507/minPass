@@ -1,0 +1,15 @@
+🚀 MiniPaaS Preview Environment Deployed!
+
+Your preview is available at:
+
+  https://{{ .Values.host }}
+
+It may take a few moments for the ingress controller to provision the route.
+
+To check the status of your deployment, run:
+
+  kubectl get pods -l "app.kubernetes.io/name={{ include "preview-app.name" . }},app.kubernetes.io/instance={{ .Release.Name }}"
+
+To watch the rollout status:
+
+  kubectl rollout status deployment/{{ include "preview-app.fullname" . }}

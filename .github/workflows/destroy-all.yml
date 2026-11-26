@@ -1,0 +1,56 @@
+# =============================================================================
+# MiniPaaS — Destroy All Infrastructure (Manual Trigger)
+# =============================================================================
+# ⚠️  DANGER: Completely tears down the MiniPaaS platform.
+# Use when stopping for the day to avoid EKS control plane charges.
+# =============================================================================
+
+name: Destroy All Infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "destroy" to confirm'
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+  CLUSTER_NAME: minipaas
+
+jobs:
+  destroy:
+    if: github.event.inputs.confirm == 'destroy'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.DEPLOY_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure kubectl
+        run: |
+          aws eks update-kubeconfig \
+            --name "${{ env.CLUSTER_NAME }}" \
+            --region "${{ env.AWS_REGION }}" || true
+
+      - name: Setup Python and Ansible
+        run: |
+          pip install ansible boto3 botocore kubernetes
+          ansible-galaxy collection install -r ansible/requirements.yml --force
+
+      - name: Destroy all infrastructure
+        run: |
+          ansible-playbook ansible/playbooks/destroy_all.yml \
+            -e confirm_destroy=yes
+

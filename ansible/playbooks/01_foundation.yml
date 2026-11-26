@@ -1,0 +1,63 @@
+---
+# =============================================================================
+# MiniPaaS — Foundation Playbook
+# =============================================================================
+# Provisions the base AWS infrastructure: VPC, ECR, and EKS cluster.
+# Fully idempotent — safe to run multiple times.
+#
+# Usage:
+#   ansible-playbook playbooks/01_foundation.yml
+#   ansible-playbook playbooks/01_foundation.yml --tags network
+#   ansible-playbook playbooks/01_foundation.yml --tags eks
+# =============================================================================
+
+- name: "MiniPaaS — Provision Foundation Infrastructure"
+  hosts: localhost
+  connection: local
+  gather_facts: true
+
+  pre_tasks:
+    - name: Validate required variables
+      ansible.builtin.assert:
+        that:
+          - aws_region is defined and aws_region | length > 0
+          - cluster_name is defined and cluster_name | length > 0
+          - vpc_cidr is defined
+        fail_msg: "Required variables are missing. Check group_vars/all/vars.yml"
+        quiet: true
+      tags: [always]
+
+    - name: Display deployment information
+      ansible.builtin.debug:
+        msg: |
+          ═══════════════════════════════════════════
+          MiniPaaS Foundation Deployment
+          ───────────────────────────────────────────
+          Region:       {{ aws_region }}
+          Cluster:      {{ cluster_name }}
+          VPC CIDR:     {{ vpc_cidr }}
+          ═══════════════════════════════════════════
+      tags: [always]
+
+  roles:
+    - role: network
+      tags: [network, vpc]
+
+    - role: ecr
+      tags: [ecr, registry]
+
+    - role: eks
+      tags: [eks, cluster]
+
+  post_tasks:
+    - name: Foundation deployment summary
+      ansible.builtin.debug:
+        msg: |
+          ✅ Foundation infrastructure provisioned successfully.
+          ───────────────────────────────────────────
+          VPC:          {{ vpc_id | default('see AWS console') }}
+          ECR:          {{ ecr_repo_name }}
+          EKS Cluster:  {{ cluster_name }}
+          ───────────────────────────────────────────
+          Next step: ansible-playbook playbooks/02_platform.yml
+      tags: [always]

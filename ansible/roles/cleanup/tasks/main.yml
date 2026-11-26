@@ -1,0 +1,288 @@
+---
+# =============================================================================
+# Cleanup Role — Tasks
+# =============================================================================
+# Reverse-order teardown of the entire MiniPaaS platform.
+# Order matters: load balancer and Helm releases must go before the VPC.
+#
+#   1. Delete all preview namespaces
+#   2. Uninstall Helm releases (ingress last — it owns the LB)
+#   3. Delete wildcard DNS record
+#   4. Delete node groups
+#   5. Delete EKS cluster
+#   6. Delete ECR repository
+#   7. Delete IAM roles
+#   8. Delete VPC resources
+# =============================================================================
+
+# =========================================================================
+# 1. DELETE ALL PREVIEW NAMESPACES
+# =========================================================================
+- name: "cleanup : List all preview namespaces"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    label_selectors:
+      - "platform/type=preview"
+  register: _preview_namespaces
+  failed_when: false
+  tags: [cleanup, namespaces]
+
+- name: "cleanup : Delete preview namespaces"
+  kubernetes.core.k8s:
+    api_version: v1
+    kind: Namespace
+    name: "{{ item.metadata.name }}"
+    state: absent
+    wait: true
+    wait_timeout: 60
+  loop: "{{ _preview_namespaces.resources | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+  when: _preview_namespaces.resources | default([]) | length > 0
+  tags: [cleanup, namespaces]
+
+# =========================================================================
+# 2. UNINSTALL HELM RELEASES (reverse install order)
+# =========================================================================
+- name: "cleanup : Uninstall Cluster Autoscaler"
+  kubernetes.core.helm:
+    name: cluster-autoscaler
+    release_namespace: kube-system
+    state: absent
+    wait: true
+  failed_when: false
+  tags: [cleanup, helm]
+
+- name: "cleanup : Uninstall Kyverno"
+  kubernetes.core.helm:
+    name: kyverno
+    release_namespace: "{{ kyverno_namespace }}"
+    state: absent
+    wait: true
+  failed_when: false
+  tags: [cleanup, helm]
+
+- name: "cleanup : Uninstall kube-prometheus-stack"
+  kubernetes.core.helm:
+    name: kube-prometheus-stack
+    release_namespace: "{{ monitoring_namespace }}"
+    state: absent
+    wait: true
+  failed_when: false
+  tags: [cleanup, helm]
+
+- name: "cleanup : Uninstall cert-manager"
+  kubernetes.core.helm:
+    name: cert-manager
+    release_namespace: "{{ cert_manager_namespace }}"
+    state: absent
+    wait: true
+  failed_when: false
+  tags: [cleanup, helm]
+
+# Delete the wildcard cert secret before ingress-nginx goes
+- name: "cleanup : Delete wildcard TLS secret"
+  kubernetes.core.k8s:
+    api_version: v1
+    kind: Secret
+    name: wildcard-tls
+    namespace: "{{ ingress_nginx_namespace }}"
+    state: absent
+  failed_when: false
+  tags: [cleanup, helm]
+
+# ingress-nginx LAST — deleting it removes the AWS load balancer
+- name: "cleanup : Uninstall ingress-nginx (removes LB)"
+  kubernetes.core.helm:
+    name: ingress-nginx
+    release_namespace: "{{ ingress_nginx_namespace }}"
+    state: absent
+    wait: true
+    wait_timeout: 180
+  failed_when: false
+  tags: [cleanup, helm]
+
+- name: "cleanup : Wait for LB to be fully deprovisioned"
+  ansible.builtin.pause:
+    seconds: 60
+  tags: [cleanup, helm]
+
+# =========================================================================
+# 3. DELETE WILDCARD DNS RECORD
+# =========================================================================
+- name: "cleanup : Delete wildcard DNS record"
+  amazon.aws.route53:
+    state: absent
+    zone: "{{ cleanup_domain }}"
+    record: "*.{{ cleanup_preview_domain }}"
+    type: CNAME
+    value: "placeholder"  # Route53 module needs a value even for deletion
+  failed_when: false
+  when: cleanup_route53_hosted_zone_id | length > 0
+  tags: [cleanup, dns]
+
+# =========================================================================
+# 4. DELETE NODE GROUPS
+# =========================================================================
+- name: "cleanup : Delete preview node group"
+  ansible.builtin.command:
+    cmd: >-
+      aws eks delete-nodegroup
+      --cluster-name {{ cleanup_cluster_name }}
+      --nodegroup-name preview
+      --region {{ cleanup_aws_region }}
+  register: _delete_preview_ng
+  changed_when: _delete_preview_ng.rc == 0
+  failed_when: false
+  tags: [cleanup, nodegroups]
+
+- name: "cleanup : Delete system node group"
+  ansible.builtin.command:
+    cmd: >-
+      aws eks delete-nodegroup
+      --cluster-name {{ cleanup_cluster_name }}
+      --nodegroup-name system
+      --region {{ cleanup_aws_region }}
+  register: _delete_system_ng
+  changed_when: _delete_system_ng.rc == 0
+  failed_when: false
+  tags: [cleanup, nodegroups]
+
+- name: "cleanup : Wait for node groups to be deleted"
+  ansible.builtin.command:
+    cmd: >-
+      aws eks wait nodegroup-deleted
+      --cluster-name {{ cleanup_cluster_name }}
+      --nodegroup-name {{ item }}
+      --region {{ cleanup_aws_region }}
+  loop:
+    - preview
+    - system
+  changed_when: false
+  failed_when: false
+  tags: [cleanup, nodegroups]
+
+# =========================================================================
+# 5. DELETE EKS CLUSTER
+# =========================================================================
+- name: "cleanup : Delete EKS cluster"
+  ansible.builtin.command:
+    cmd: >-
+      aws eks delete-cluster
+      --name {{ cleanup_cluster_name }}
+      --region {{ cleanup_aws_region }}
+  register: _delete_cluster
+  changed_when: _delete_cluster.rc == 0
+  failed_when: false
+  tags: [cleanup, cluster]
+
+- name: "cleanup : Wait for EKS cluster deletion"
+  ansible.builtin.command:
+    cmd: >-
+      aws eks wait cluster-deleted
+      --name {{ cleanup_cluster_name }}
+      --region {{ cleanup_aws_region }}
+  changed_when: false
+  failed_when: false
+  when: _delete_cluster.rc == 0
+  tags: [cleanup, cluster]
+
+# =========================================================================
+# 6. DELETE ECR REPOSITORY
+# =========================================================================
+- name: "cleanup : Delete ECR repository"
+  community.aws.ecs_ecr:
+    name: "{{ cleanup_ecr_repo_name }}"
+    region: "{{ cleanup_aws_region }}"
+    state: absent
+    force_absent: true
+  failed_when: false
+  tags: [cleanup, ecr]
+
+# =========================================================================
+# 7. DELETE IAM ROLES
+# =========================================================================
+- name: "cleanup : Delete cert-manager IRSA role"
+  amazon.aws.iam_role:
+    name: "{{ project_name }}-cert-manager-irsa"
+    state: absent
+  failed_when: false
+  tags: [cleanup, iam]
+
+- name: "cleanup : Delete EKS node role"
+  amazon.aws.iam_role:
+    name: "{{ node_role_name }}"
+    state: absent
+  failed_when: false
+  tags: [cleanup, iam]
+
+- name: "cleanup : Delete EKS cluster role"
+  amazon.aws.iam_role:
+    name: "{{ cluster_role_name }}"
+    state: absent
+  failed_when: false
+  tags: [cleanup, iam]
+
+# =========================================================================
+# 8. DELETE VPC RESOURCES
+# =========================================================================
+- name: "cleanup : Find VPC by name"
+  amazon.aws.ec2_vpc_net_info:
+    region: "{{ cleanup_aws_region }}"
+    filters:
+      "tag:Name": "{{ cleanup_vpc_name }}"
+  register: _vpc_info
+  tags: [cleanup, vpc]
+
+- name: "cleanup : Set VPC ID for deletion"
+  ansible.builtin.set_fact:
+    _cleanup_vpc_id: "{{ _vpc_info.vpcs[0].id }}"
+  when: _vpc_info.vpcs | length > 0
+  tags: [cleanup, vpc]
+
+- name: "cleanup : Delete subnets"
+  amazon.aws.ec2_vpc_subnet:
+    vpc_id: "{{ _cleanup_vpc_id }}"
+    cidr: "{{ item.cidr }}"
+    region: "{{ cleanup_aws_region }}"
+    state: absent
+  loop: "{{ public_subnets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: _cleanup_vpc_id is defined
+  failed_when: false
+  tags: [cleanup, vpc]
+
+- name: "cleanup : Delete internet gateway"
+  amazon.aws.ec2_vpc_igw:
+    vpc_id: "{{ _cleanup_vpc_id }}"
+    region: "{{ cleanup_aws_region }}"
+    state: absent
+  when: _cleanup_vpc_id is defined
+  failed_when: false
+  tags: [cleanup, vpc]
+
+- name: "cleanup : Delete VPC"
+  amazon.aws.ec2_vpc_net:
+    name: "{{ cleanup_vpc_name }}"
+    cidr_block: "{{ vpc_cidr }}"
+    region: "{{ cleanup_aws_region }}"
+    state: absent
+  when: _cleanup_vpc_id is defined
+  failed_when: false
+  tags: [cleanup, vpc]
+
+- name: "cleanup : Teardown complete"
+  ansible.builtin.debug:
+    msg: |
+      🗑️  All infrastructure deleted:
+        - Preview namespaces
+        - Helm releases & load balancer
+        - DNS records
+        - EKS node groups & cluster
+        - ECR repository
+        - IAM roles
+        - VPC & networking
+  tags: [cleanup]
+

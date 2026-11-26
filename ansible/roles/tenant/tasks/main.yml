@@ -1,0 +1,183 @@
+---
+# =============================================================================
+# Tenant Role — Tasks
+# =============================================================================
+# Creates an isolated preview namespace with:
+#   - Labels and TTL annotation
+#   - ResourceQuota
+#   - LimitRange
+#   - NetworkPolicies (default-deny + allow ingress-nginx + allow DNS egress)
+# =============================================================================
+
+# -------------------------------------------------------------------------
+# 1. Create Namespace with labels and expiry annotation
+# -------------------------------------------------------------------------
+- name: "tenant : Create preview namespace"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ tenant_namespace }}"
+        labels: "{{ tenant_labels }}"
+        annotations:
+          expires-at: "{{ '%s' | strftime((now(utc=true)).epoch + tenant_ttl_seconds | int) }}"
+          minipaas/pr-number: "{{ pr_number | string }}"
+          minipaas/app: "{{ app }}"
+          minipaas/team: "{{ team | default('default') }}"
+  register: _namespace
+  tags: [tenant, namespace]
+
+- name: "tenant : Namespace created"
+  ansible.builtin.debug:
+    msg: "Namespace {{ tenant_namespace }} created (TTL: {{ tenant_ttl_seconds | int // 3600 }}h)"
+  tags: [tenant, namespace]
+
+# -------------------------------------------------------------------------
+# 2. ResourceQuota — cap the blast radius
+# -------------------------------------------------------------------------
+- name: "tenant : Apply ResourceQuota"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: ResourceQuota
+      metadata:
+        name: preview-quota
+        namespace: "{{ tenant_namespace }}"
+      spec:
+        hard:
+          requests.cpu: "{{ tenant_resource_quota.cpu }}"
+          requests.memory: "{{ tenant_resource_quota.memory }}"
+          limits.cpu: "{{ tenant_resource_quota.cpu }}"
+          limits.memory: "{{ tenant_resource_quota.memory }}"
+          pods: "{{ tenant_resource_quota.pods }}"
+  tags: [tenant, quota]
+
+# -------------------------------------------------------------------------
+# 3. LimitRange — sensible defaults for pods without explicit resources
+# -------------------------------------------------------------------------
+- name: "tenant : Apply LimitRange"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: LimitRange
+      metadata:
+        name: preview-limits
+        namespace: "{{ tenant_namespace }}"
+      spec:
+        limits:
+          - type: Container
+            default:
+              cpu: "{{ tenant_limit_range.default_cpu }}"
+              memory: "{{ tenant_limit_range.default_memory }}"
+            defaultRequest:
+              cpu: "{{ tenant_limit_range.default_request_cpu }}"
+              memory: "{{ tenant_limit_range.default_request_memory }}"
+            max:
+              cpu: "{{ tenant_limit_range.max_cpu }}"
+              memory: "{{ tenant_limit_range.max_memory }}"
+  tags: [tenant, limits]
+
+# -------------------------------------------------------------------------
+# 4. NetworkPolicies — isolation between previews
+# -------------------------------------------------------------------------
+
+# 4a. Default deny ALL ingress and egress
+- name: "tenant : Apply default-deny NetworkPolicy"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: default-deny-all
+        namespace: "{{ tenant_namespace }}"
+      spec:
+        podSelector: {}
+        policyTypes:
+          - Ingress
+          - Egress
+  tags: [tenant, network-policy]
+
+# 4b. Allow ingress from ingress-nginx namespace only
+- name: "tenant : Allow ingress from ingress-nginx"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: allow-ingress-nginx
+        namespace: "{{ tenant_namespace }}"
+      spec:
+        podSelector: {}
+        policyTypes:
+          - Ingress
+        ingress:
+          - from:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: "{{ tenant_ingress_namespace }}"
+  tags: [tenant, network-policy]
+
+# 4c. Allow egress to DNS (kube-dns / CoreDNS on port 53)
+- name: "tenant : Allow egress to DNS"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: allow-egress-dns
+        namespace: "{{ tenant_namespace }}"
+      spec:
+        podSelector: {}
+        policyTypes:
+          - Egress
+        egress:
+          - to:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: kube-system
+            ports:
+              - protocol: UDP
+                port: 53
+              - protocol: TCP
+                port: 53
+  tags: [tenant, network-policy]
+
+# 4d. Allow egress to internet (optional — for apps that call external APIs)
+- name: "tenant : Allow egress to internet (HTTPS)"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: allow-egress-https
+        namespace: "{{ tenant_namespace }}"
+      spec:
+        podSelector: {}
+        policyTypes:
+          - Egress
+        egress:
+          - ports:
+              - protocol: TCP
+                port: 443
+            to:
+              - ipBlock:
+                  cidr: 0.0.0.0/0
+                  except:
+                    - 10.0.0.0/8
+                    - 172.16.0.0/12
+                    - 192.168.0.0/16
+  tags: [tenant, network-policy]
+
+- name: "tenant : Namespace isolation configured"
+  ansible.builtin.debug:
+    msg: "{{ tenant_namespace }} — quota, limits, and network policies applied."
+  tags: [tenant]
+

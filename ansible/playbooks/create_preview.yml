@@ -1,0 +1,71 @@
+---
+# =============================================================================
+# MiniPaaS — Create Preview Environment
+# =============================================================================
+# Creates an isolated preview environment for a pull request.
+#
+# Usage:
+#   ansible-playbook playbooks/create_preview.yml \
+#     -e pr_number=42 \
+#     -e app=myapp \
+#     -e team=backend \
+#     -e image_tag=sha-abc1234
+# =============================================================================
+
+- name: "MiniPaaS — Create Preview Environment"
+  hosts: localhost
+  connection: local
+  gather_facts: true
+
+  pre_tasks:
+    - name: Validate required extra vars
+      ansible.builtin.assert:
+        that:
+          - pr_number is defined
+          - app is defined
+          - team is defined
+          - image_tag is defined
+        fail_msg: >
+          Missing required variables. Usage:
+          ansible-playbook create_preview.yml
+          -e pr_number=42 -e app=myapp -e team=backend -e image_tag=sha-abc1234
+        quiet: true
+      tags: [always]
+
+    - name: Set preview namespace name
+      ansible.builtin.set_fact:
+        preview_namespace: "preview-{{ app }}-pr-{{ pr_number }}"
+      tags: [always]
+
+    - name: Display preview environment info
+      ansible.builtin.debug:
+        msg: |
+          ═══════════════════════════════════════════
+          Creating Preview Environment
+          ───────────────────────────────────────────
+          PR:        #{{ pr_number }}
+          App:       {{ app }}
+          Team:      {{ team }}
+          Image Tag: {{ image_tag }}
+          Namespace: {{ preview_namespace }}
+          ═══════════════════════════════════════════
+      tags: [always]
+
+  roles:
+    - role: tenant
+      tags: [tenant, namespace]
+
+    - role: preview_env
+      tags: [preview, deploy]
+
+  post_tasks:
+    - name: Preview environment ready
+      ansible.builtin.debug:
+        msg: |
+          ✅ Preview environment created successfully.
+          ───────────────────────────────────────────
+          URL:       https://{{ app }}-pr-{{ pr_number }}.{{ preview_domain }}
+          Namespace: {{ preview_namespace }}
+          Expires:   {{ preview_ttl_seconds // 3600 }} hours
+          ───────────────────────────────────────────
+      tags: [always]

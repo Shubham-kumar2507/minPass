@@ -1,0 +1,152 @@
+---
+# =============================================================================
+# MiniPaaS — Global Variables
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# AWS Configuration
+# -----------------------------------------------------------------------------
+aws_region: ap-south-1
+aws_account_id: "{{ lookup('aws_account_attribute', 'account-id', region=aws_region) | default('000000000000', true) }}"
+
+# -----------------------------------------------------------------------------
+# Project Metadata
+# -----------------------------------------------------------------------------
+project_name: minipaas
+environment_name: production
+common_tags:
+  Project: "{{ project_name }}"
+  ManagedBy: ansible
+  Environment: "{{ environment_name }}"
+
+# -----------------------------------------------------------------------------
+# VPC / Networking
+# -----------------------------------------------------------------------------
+vpc_cidr: "10.0.0.0/16"
+vpc_name: "{{ project_name }}-vpc"
+# Two public subnets across availability zones (no NAT gateway — cost savings)
+public_subnets:
+  - cidr: "10.0.1.0/24"
+    az_index: 0
+    name: "{{ project_name }}-public-1"
+  - cidr: "10.0.2.0/24"
+    az_index: 1
+    name: "{{ project_name }}-public-2"
+
+# -----------------------------------------------------------------------------
+# ECR
+# -----------------------------------------------------------------------------
+ecr_repo_name: "{{ project_name }}/apps"
+ecr_lifecycle_untagged_days: 7
+
+# -----------------------------------------------------------------------------
+# EKS Cluster
+# -----------------------------------------------------------------------------
+cluster_name: "{{ project_name }}"
+cluster_version: "1.29"
+cluster_role_name: "{{ project_name }}-eks-cluster-role"
+node_role_name: "{{ project_name }}-eks-node-role"
+
+# System node group (on-demand, always running)
+system_node_group:
+  name: system
+  instance_types:
+    - t3.medium
+  desired_size: 2
+  min_size: 2
+  max_size: 4
+  capacity_type: ON_DEMAND
+  labels:
+    workload: system
+  taints: []
+
+# Preview node group (spot instances, scale-to-zero capable)
+preview_node_group:
+  name: preview
+  instance_types:
+    - t3.medium
+    - t3.large
+  desired_size: 0
+  min_size: 0
+  max_size: 5
+  capacity_type: SPOT
+  labels:
+    workload: preview
+  taints:
+    - key: workload
+      value: preview
+      effect: NoSchedule
+
+# -----------------------------------------------------------------------------
+# Domain / DNS
+# -----------------------------------------------------------------------------
+domain: yourplatform.dev
+preview_domain: "preview.{{ domain }}"
+route53_hosted_zone_id: ""  # Set via vault or override
+
+# -----------------------------------------------------------------------------
+# Ingress / TLS
+# -----------------------------------------------------------------------------
+ingress_nginx_namespace: ingress-nginx
+ingress_nginx_chart_version: "4.9.1"
+cert_manager_namespace: cert-manager
+cert_manager_chart_version: "v1.14.4"
+letsencrypt_email: "admin@{{ domain }}"
+wildcard_cert_name: "wildcard-preview-cert"
+wildcard_cert_namespace: "{{ ingress_nginx_namespace }}"
+
+# -----------------------------------------------------------------------------
+# Monitoring
+# -----------------------------------------------------------------------------
+monitoring_namespace: monitoring
+prometheus_chart_version: "57.0.0"
+
+# -----------------------------------------------------------------------------
+# Kyverno (Policy Engine)
+# -----------------------------------------------------------------------------
+kyverno_namespace: kyverno
+kyverno_chart_version: "3.1.4"
+kyverno_policy_mode: Audit  # Audit or Enforce
+kyverno_exclude_namespaces:
+  - kube-system
+  - kube-node-lease
+  - kube-public
+  - "{{ ingress_nginx_namespace }}"
+  - "{{ cert_manager_namespace }}"
+  - "{{ monitoring_namespace }}"
+  - "{{ kyverno_namespace }}"
+
+# -----------------------------------------------------------------------------
+# Cluster Autoscaler
+# -----------------------------------------------------------------------------
+autoscaler_namespace: kube-system
+autoscaler_chart_version: "9.35.0"
+
+# -----------------------------------------------------------------------------
+# Preview Environment Defaults
+# -----------------------------------------------------------------------------
+preview_ttl_seconds: 86400  # 24 hours
+preview_resource_quota:
+  cpu: "1"
+  memory: "1Gi"
+  pods: "10"
+preview_limit_range:
+  default_cpu: "200m"
+  default_memory: "256Mi"
+  default_request_cpu: "100m"
+  default_request_memory: "128Mi"
+  max_cpu: "500m"
+  max_memory: "512Mi"
+
+# -----------------------------------------------------------------------------
+# Team Onboarding Defaults
+# -----------------------------------------------------------------------------
+team_quota:
+  dev:
+    cpu: "4"
+    memory: "4Gi"
+    pods: "20"
+  staging:
+    cpu: "8"
+    memory: "8Gi"
+    pods: "40"

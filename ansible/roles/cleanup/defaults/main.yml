@@ -1,0 +1,14 @@
+---
+# =============================================================================
+# Cleanup Role — Default Variables
+# =============================================================================
+
+cleanup_cluster_name: "{{ cluster_name }}"
+cleanup_aws_region: "{{ aws_region }}"
+cleanup_vpc_name: "{{ vpc_name }}"
+cleanup_ecr_repo_name: "{{ ecr_repo_name }}"
+cleanup_domain: "{{ domain }}"
+cleanup_preview_domain: "{{ preview_domain }}"
+cleanup_route53_hosted_zone_id: "{{ route53_hosted_zone_id }}"
+cleanup_tags: "{{ common_tags }}"
+

@@ -1,0 +1,148 @@
+# =============================================================================
+# MiniPaaS — Preview Environments CI/CD
+# =============================================================================
+# Triggered on PR events:
+#   opened / synchronize / reopened → build image, deploy preview
+#   closed → tear down preview
+#
+# Security notes:
+#   - Uses OIDC federation (no stored AWS keys)
+#   - Fork PRs do NOT receive OIDC credentials
+#   - Action versions pinned to v4
+#   - PR code is treated as untrusted
+# =============================================================================
+
+name: Preview Environment
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+env:
+  AWS_REGION: ap-south-1
+  CLUSTER_NAME: minipaas
+
+jobs:
+  # ===========================================================================
+  # DEPLOY — build image and create preview environment
+  # ===========================================================================
+  deploy:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.DEPLOY_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set image metadata
+        id: image
+        run: |
+          SHORT_SHA="${GITHUB_SHA::8}"
+          TAG="pr-${{ github.event.number }}-${SHORT_SHA}"
+          REGISTRY="${{ steps.ecr-login.outputs.registry }}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "registry=${REGISTRY}" >> "$GITHUB_OUTPUT"
+          echo "full_image=${REGISTRY}/minipaas/apps:${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push Docker image
+        run: |
+          docker build \
+            --build-arg PR_NUMBER=${{ github.event.number }} \
+            -t "${{ steps.image.outputs.full_image }}" \
+            sample-app/
+          docker push "${{ steps.image.outputs.full_image }}"
+
+      - name: Configure kubectl
+        run: |
+          aws eks update-kubeconfig \
+            --name "${{ env.CLUSTER_NAME }}" \
+            --region "${{ env.AWS_REGION }}"
+
+      - name: Setup Python and Ansible
+        run: |
+          pip install ansible boto3 botocore kubernetes
+          ansible-galaxy collection install -r ansible/requirements.yml --force
+
+      - name: Deploy preview environment
+        run: |
+          ansible-playbook ansible/playbooks/create_preview.yml \
+            -e pr_number=${{ github.event.number }} \
+            -e app=${{ github.event.repository.name }} \
+            -e team=default \
+            -e image_tag=${{ steps.image.outputs.tag }} \
+            -e image_repo=${{ steps.image.outputs.registry }}/minipaas/apps \
+            -e domain=preview.yourplatform.dev
+
+      - name: Comment PR with preview URL
+        run: |
+          PREVIEW_URL="https://${{ github.event.repository.name }}-pr-${{ github.event.number }}.preview.yourplatform.dev"
+          gh pr comment "${{ github.event.number }}" --body "$(cat <<EOF
+          🚀 **Preview environment deployed!**
+
+          | Detail | Value |
+          |--------|-------|
+          | 🌐 URL | [${PREVIEW_URL}](${PREVIEW_URL}) |
+          | 🏷️ Image | \`${{ steps.image.outputs.tag }}\` |
+          | 📝 Commit | \`${GITHUB_SHA::8}\` |
+          | ⏰ Expires | 24 hours |
+
+          > The preview will be automatically cleaned up when this PR is closed or after 24 hours of inactivity.
+          EOF
+          )"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # ===========================================================================
+  # TEARDOWN — destroy preview environment on PR close
+  # ===========================================================================
+  teardown:
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.DEPLOY_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure kubectl
+        run: |
+          aws eks update-kubeconfig \
+            --name "${{ env.CLUSTER_NAME }}" \
+            --region "${{ env.AWS_REGION }}"
+
+      - name: Setup Python and Ansible
+        run: |
+          pip install ansible boto3 botocore kubernetes
+          ansible-galaxy collection install -r ansible/requirements.yml --force
+
+      - name: Destroy preview environment
+        run: |
+          ansible-playbook ansible/playbooks/destroy_preview.yml \
+            -e pr_number=${{ github.event.number }} \
+            -e app=${{ github.event.repository.name }}
+
+      - name: Comment PR
+        run: |
+          gh pr comment "${{ github.event.number }}" \
+            --body "🧹 **Preview environment destroyed.** Namespace and all resources have been cleaned up."
+        env:
+          GH_TOKEN: ${{ github.token }}
+

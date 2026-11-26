@@ -1,0 +1,10 @@
+---
+# =============================================================================
+# ECR Role — Default Variables
+# =============================================================================
+
+ecr_state: present
+ecr_image_tag_mutability: MUTABLE
+ecr_scan_on_push: true
+ecr_lifecycle_untagged_expire_days: "{{ ecr_lifecycle_untagged_days | default(7) }}"
+ecr_tags: "{{ common_tags }}"
