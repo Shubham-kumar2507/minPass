@@ -1,0 +1,1436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#008080">
+  <title>MiniPaaS Preview Desk</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --desktop: #008080;
+      --window: #c0c0c0;
+      --navy: #000080;
+      --ink: #171717;
+      --muted: #555;
+      --line: #808080;
+      --green: #006400;
+      --red: #800000;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      height: 100vh;
+      min-height: 100dvh;
+      height: 100dvh;
+      margin: 0;
+      overflow: hidden;
+      background: var(--desktop);
+      color: var(--ink);
+      font: 14px Tahoma, "MS Sans Serif", Arial, sans-serif;
+    }
+
+    button { font: inherit; }
+
+    .app-window {
+      display: flex;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--window);
+    }
+
+    .titlebar {
+      display: flex;
+      align-items: center;
+      min-height: 34px;
+      gap: 9px;
+      padding: 4px 6px;
+      background: linear-gradient(90deg, #000080, #1084d0);
+      color: white;
+      font-weight: bold;
+    }
+
+    .app-icon {
+      display: grid;
+      width: 22px;
+      height: 22px;
+      place-items: center;
+      border: 1px solid #fff;
+      background: #c0c0c0;
+      color: var(--navy);
+      font-size: 10px;
+      font-weight: bold;
+    }
+
+    .title-caption {
+      overflow: hidden;
+      margin-left: auto;
+      color: #dce8ff;
+      font-size: 12px;
+      font-weight: normal;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .window-controls { display: flex; gap: 3px; }
+
+    .window-controls span {
+      display: grid;
+      width: 22px;
+      height: 20px;
+      place-items: center;
+      border-top: 1px solid #fff;
+      border-left: 1px solid #fff;
+      border-right: 1px solid #404040;
+      border-bottom: 1px solid #404040;
+      background: var(--window);
+      color: #111;
+      font-size: 12px;
+      line-height: 1;
+    }
+
+    .menu-strip {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      min-height: 30px;
+      padding: 4px 11px;
+      border-bottom: 1px solid #808080;
+      background: #c0c0c0;
+    }
+
+    .menu-strip span:first-letter { text-decoration: underline; }
+
+    .menu-item {
+      padding: 2px 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+    }
+
+    .menu-item:hover { color: var(--navy); }
+
+    .menu-item:focus-visible {
+      outline: 1px dotted #000;
+      outline-offset: 2px;
+    }
+
+    .menu-status {
+      margin-left: auto;
+      color: #333;
+      font-size: 12px;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 42px;
+      padding: 6px 10px;
+      border-top: 1px solid #fff;
+      border-bottom: 1px solid #808080;
+      background: #d4d0c8;
+    }
+
+    .toolbar-path {
+      overflow: hidden;
+      color: #333;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .toolbar-path strong { color: #000; }
+
+    .raised-button {
+      min-height: 28px;
+      padding: 4px 10px;
+      border-top: 2px solid #fff;
+      border-left: 2px solid #fff;
+      border-right: 2px solid #404040;
+      border-bottom: 2px solid #404040;
+      border-radius: 0;
+      background: var(--window);
+      color: #111;
+      cursor: pointer;
+    }
+
+    .raised-button:active,
+    .raised-button.selected {
+      border-top-color: #404040;
+      border-left-color: #404040;
+      border-right-color: #fff;
+      border-bottom-color: #fff;
+    }
+
+    .raised-button:focus-visible,
+    .nav-button:focus-visible {
+      outline: 1px dotted #000;
+      outline-offset: -5px;
+    }
+
+    .workspace {
+      display: grid;
+      flex: 1;
+      grid-template-columns: 220px minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .sidebar {
+      min-height: 0;
+      overflow: auto;
+      padding: 12px 10px;
+      border-right: 1px solid #808080;
+      background: #d4d0c8;
+    }
+
+    .nav-heading {
+      margin: 3px 5px 9px;
+      color: #444;
+      font-size: 10px;
+      font-weight: bold;
+      letter-spacing: .7px;
+    }
+
+    .nav-button {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      gap: 9px;
+      margin: 3px 0;
+      padding: 8px 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #111;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .nav-button:hover { background: #e8e5df; }
+
+    .nav-button[aria-current="page"] {
+      border: 1px solid #808080;
+      background: #fff;
+      box-shadow: inset 1px 1px #d4d0c8;
+      font-weight: bold;
+    }
+
+    .nav-icon {
+      display: inline-grid;
+      width: 21px;
+      height: 21px;
+      place-items: center;
+      border: 1px solid #777;
+      background: #e7e4dc;
+      color: var(--navy);
+      font-size: 11px;
+      font-weight: bold;
+    }
+
+    .side-card {
+      margin-top: 24px;
+      padding: 9px;
+      border-top: 1px solid #808080;
+      border-left: 1px solid #808080;
+      border-right: 1px solid #fff;
+      border-bottom: 1px solid #fff;
+      background: #e5e2dc;
+      font-size: 12px;
+    }
+
+    .side-card-title {
+      margin-bottom: 9px;
+      font-weight: bold;
+    }
+
+    .side-card p { margin: 6px 0; color: #444; }
+
+    .ready-label {
+      display: inline-block;
+      padding: 3px 6px;
+      border: 1px solid #426b42;
+      background: #d8ead8;
+      color: #174b17;
+      font-size: 10px;
+      font-weight: bold;
+      letter-spacing: .4px;
+    }
+
+    .main-panel { min-width: 0; min-height: 0; overflow: auto; padding: 17px 19px; }
+
+    .page-heading {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 13px;
+    }
+
+    .eyebrow {
+      margin-bottom: 4px;
+      color: #555;
+      font-size: 10px;
+      font-weight: bold;
+      letter-spacing: .8px;
+    }
+
+    h1 {
+      margin: 0;
+      color: #111;
+      font-size: 22px;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 16px;
+    }
+
+    h3 {
+      margin: 0 0 8px;
+      font-size: 14px;
+    }
+
+    .heading-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border: 1px solid #777;
+      background: #e5e2dc;
+      font-size: 11px;
+      font-weight: bold;
+    }
+
+    .status-light {
+      width: 9px;
+      height: 9px;
+      border: 1px solid #154715;
+      border-radius: 50%;
+      background: #35a335;
+      box-shadow: inset 1px 1px rgba(255,255,255,.7);
+    }
+
+    .preview-notice {
+      margin-bottom: 15px;
+      padding: 8px 10px;
+      border: 1px solid #8a7432;
+      background: #fff5c9;
+      color: #493d1e;
+      font-size: 12px;
+    }
+
+    .preview-notice strong {
+      margin-right: 5px;
+      font-size: 10px;
+      letter-spacing: .5px;
+    }
+
+    .welcome-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 14px;
+      padding: 15px;
+      border: 1px solid #777;
+      background: #e5e2dc;
+      box-shadow: inset 1px 1px #fff;
+    }
+
+    .welcome-box p { margin: 0; color: #444; line-height: 1.5; }
+    .welcome-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin: 13px 0 18px;
+    }
+
+    .metric {
+      min-width: 0;
+      padding: 10px;
+      border-top: 1px solid #808080;
+      border-left: 1px solid #808080;
+      border-right: 1px solid #fff;
+      border-bottom: 1px solid #fff;
+      background: #e5e2dc;
+    }
+
+    .metric-label {
+      margin-bottom: 7px;
+      color: #555;
+      font-size: 10px;
+      font-weight: bold;
+      letter-spacing: .5px;
+    }
+
+    .metric-value {
+      overflow-wrap: anywhere;
+      font-size: 16px;
+      font-weight: bold;
+    }
+
+    .section-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 17px 0 8px;
+    }
+
+    .section-heading h2 { margin: 0; }
+
+    .panel-box {
+      margin-bottom: 13px;
+      padding: 12px;
+      border-top: 1px solid #808080;
+      border-left: 1px solid #808080;
+      border-right: 1px solid #fff;
+      border-bottom: 1px solid #fff;
+      background: #e5e2dc;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid #777;
+      background: #fff;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    th, td {
+      padding: 8px 9px;
+      border-bottom: 1px solid #ccc;
+      white-space: nowrap;
+    }
+
+    th {
+      background: #d4d0c8;
+      font-size: 11px;
+    }
+
+    td { font-size: 12px; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .mono { font-family: "Courier New", monospace; }
+    .ok-text { color: var(--green); font-weight: bold; }
+
+    .view-panel[hidden],
+    [data-code-panel][hidden] { display: none; }
+
+    .repository-form {
+      display: grid;
+      max-width: 860px;
+      gap: 12px;
+    }
+
+    .repository-field {
+      display: grid;
+      gap: 5px;
+      font-weight: bold;
+    }
+
+    .repository-field input {
+      width: 100%;
+      min-height: 34px;
+      padding: 6px 8px;
+      border: 1px solid #777;
+      border-radius: 0;
+      background: #fff;
+      color: #111;
+      font: inherit;
+      font-weight: normal;
+    }
+
+    .repository-field input:focus-visible {
+      outline: 2px solid var(--navy);
+      outline-offset: 1px;
+    }
+
+    .repository-help {
+      margin: 0;
+      color: #444;
+      font-size: 12px;
+      font-weight: normal;
+    }
+
+    .repository-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .repository-feedback {
+      min-height: 18px;
+      margin: 0;
+      color: var(--green);
+      font-weight: bold;
+    }
+
+    .repository-feedback[data-state="error"] { color: var(--red); }
+
+    .repository-result { margin-top: 17px; }
+
+    .repository-links {
+      display: grid;
+      gap: 7px;
+      overflow-wrap: anywhere;
+    }
+
+    .repository-links a { color: var(--navy); }
+
+    .deployed-preview {
+      display: block;
+      width: 100%;
+      height: min(58vh, 560px);
+      min-height: 280px;
+      border: 1px solid #777;
+      background: #fff;
+    }
+
+    .deployed-preview[hidden] { display: none; }
+
+    .repository-code-layout {
+      display: grid;
+      grid-template-columns: minmax(170px, 250px) minmax(0, 1fr);
+      gap: 9px;
+    }
+
+    .repository-code-layout[hidden] { display: none; }
+
+    .repository-file-list {
+      max-height: 360px;
+      overflow: auto;
+      padding: 4px;
+      border: 1px solid #777;
+      background: #fff;
+    }
+
+    .repository-file-button {
+      display: block;
+      width: 100%;
+      padding: 5px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #111;
+      font: 12px "Courier New", monospace;
+      overflow-wrap: anywhere;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .repository-file-button:hover { background: #e8e5df; }
+
+    .repository-file-button[aria-current="true"] {
+      border-color: #808080;
+      background: #dce8f8;
+    }
+
+    .repository-code-pane { min-width: 0; }
+
+    .repository-code-path {
+      min-height: 24px;
+      margin-bottom: 5px;
+      overflow-wrap: anywhere;
+      color: #333;
+      font-size: 12px;
+    }
+
+    .repository-code-frame { max-height: 360px; }
+
+    .code-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 8px;
+      border: 1px solid #777;
+      border-bottom: 0;
+      background: #d4d0c8;
+    }
+
+    .code-tab {
+      padding: 5px 9px;
+      border: 1px solid #777;
+      background: #c0c0c0;
+      cursor: pointer;
+    }
+
+    .code-tab[aria-selected="true"] {
+      border-bottom: 2px solid #000080;
+      background: #fff;
+      font-weight: bold;
+    }
+
+    .code-frame {
+      max-height: 440px;
+      overflow: auto;
+      border: 1px solid #777;
+      background: #fff;
+    }
+
+    .legacy-preview {
+      display: flex;
+      min-height: 380px;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      border: 1px solid #444;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: #fff;
+    }
+
+    .legacy-card {
+      width: min(540px, 100%);
+      padding: 42px 30px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, .15);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, .2);
+      text-align: center;
+      backdrop-filter: blur(10px);
+    }
+
+    .legacy-card h2 {
+      margin: 0 0 16px;
+      color: #fff;
+      font-size: clamp(24px, 4vw, 36px);
+    }
+
+    .legacy-card p {
+      margin: 10px 0;
+      font-size: 18px;
+    }
+
+    pre {
+      margin: 0;
+      padding: 14px;
+      color: #111;
+      font: 12px/1.55 "Courier New", monospace;
+      tab-size: 4;
+      white-space: pre;
+    }
+
+    code { font: inherit; }
+
+    .file-list { display: grid; gap: 4px; }
+
+    .file-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px;
+      border: 1px solid #aaa;
+      background: #fff;
+    }
+
+    .file-row button {
+      border: 0;
+      background: none;
+      color: #000080;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 0;
+      border-bottom: 1px solid #bbb;
+    }
+
+    .setting-row:last-child { border-bottom: 0; }
+    .setting-description { margin-top: 4px; color: #555; font-size: 12px; }
+    .meta-label { color: #555; font-size: 10px; font-weight: bold; }
+
+    .statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 27px;
+      padding: 4px 8px;
+      border-top: 1px solid #808080;
+      background: #c0c0c0;
+      color: #333;
+      font-size: 11px;
+    }
+
+    .statusbar span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    @media (max-width: 700px) {
+      .workspace {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto minmax(0, 1fr);
+      }
+      .sidebar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        border-right: 0;
+        border-bottom: 1px solid #808080;
+      }
+      .nav-heading { flex-basis: 100%; }
+      .nav-button { width: auto; margin: 0; padding: 6px; }
+      .nav-icon { display: none; }
+      .side-card { display: none; }
+      .main-panel { padding: 14px 10px; }
+      .metric-grid { grid-template-columns: 1fr; }
+      .repository-code-layout { grid-template-columns: 1fr; }
+      .repository-file-list { max-height: 160px; }
+      .welcome-box { align-items: flex-start; flex-direction: column; }
+    }
+
+    @media (max-width: 420px) {
+      .menu-strip { gap: 10px; padding-inline: 7px; }
+      .menu-status { display: none; }
+      .title-caption { display: none; }
+      .page-heading { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <section class="app-window" aria-label="MiniPaaS Preview Desk">
+    <header class="titlebar">
+      <span class="app-icon" aria-hidden="true">MP</span>
+      <strong>MiniPaaS Preview Desk</strong>
+      <span class="title-caption">LIVE PREVIEW</span>
+      <span class="window-controls" aria-hidden="true">
+        <span>_</span><span>□</span><span>×</span>
+      </span>
+    </header>
+
+    <div class="menu-strip" aria-label="Application menu">
+      <span>File</span><button class="menu-item" type="button" data-open-view="workspace">Workspace</button><span>View</span><span>Help</span>
+      <span class="menu-status">Connected to preview environment</span>
+    </div>
+
+    <div class="toolbar">
+      <div class="toolbar-path">Workspace &gt; <strong>MiniPaaS</strong> &gt; Preview</div>
+      <button class="raised-button" id="refresh-button" type="button">Refresh</button>
+    </div>
+
+    <div class="workspace">
+      <nav class="sidebar" aria-label="Workspace sections">
+        <div class="nav-heading">PROJECT NAVIGATOR</div>
+        <button class="nav-button" type="button" data-view="overview" aria-current="page">
+          <span class="nav-icon" aria-hidden="true">01</span> Overview
+        </button>
+        <button class="nav-button" type="button" data-view="workspace">
+          <span class="nav-icon" aria-hidden="true">W</span> Workspace
+        </button>
+        <button class="nav-button" type="button" data-view="preview">
+          <span class="nav-icon" aria-hidden="true">P</span> Preview
+        </button>
+        <button class="nav-button" type="button" data-view="code">
+          <span class="nav-icon" aria-hidden="true">&lt;&gt;</span> View code
+        </button>
+        <button class="nav-button" type="button" data-view="builds">
+          <span class="nav-icon" aria-hidden="true">B</span> Build history
+        </button>
+        <button class="nav-button" type="button" data-view="pull-requests">
+          <span class="nav-icon" aria-hidden="true">PR</span> Pull requests
+        </button>
+        <button class="nav-button" type="button" data-view="files">
+          <span class="nav-icon" aria-hidden="true">F</span> Project files
+        </button>
+        <button class="nav-button" type="button" data-view="settings">
+          <span class="nav-icon" aria-hidden="true">S</span> Settings
+        </button>
+
+        <div class="side-card">
+          <div class="side-card-title">Active environment</div>
+          <span class="ready-label">READY</span>
+          <p>Region: <strong>ap-south-1</strong></p>
+          <p>App: <strong>MiniPaaS</strong></p>
+        </div>
+      </nav>
+
+      <main class="main-panel">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">WORKSPACE / PREVIEW</div>
+            <h1 id="page-title">Overview</h1>
+          </div>
+          <div class="heading-status"><span class="status-light"></span> RUNNING</div>
+        </div>
+
+        <div class="preview-notice">
+          <strong>PREVIEW INFO</strong>
+          Build, pull request, and settings records are examples. Repository links stay in this browser; public source is fetched directly from GitHub when opened. Bot access and deployment are not active.
+        </div>
+
+        <section class="view-panel" data-panel="overview">
+          <div class="welcome-box">
+            <div>
+              <h2>Welcome to your preview desk</h2>
+              <p>Your app is online. Use the project navigator to browse the code and workspace views.</p>
+            </div>
+            <div class="welcome-actions">
+              <button class="raised-button" type="button" data-open-view="preview">Previous preview</button>
+              <button class="raised-button" type="button" data-open-view="code">View code</button>
+              <button class="raised-button" type="button" data-open-view="builds">Build history</button>
+            </div>
+          </div>
+
+          <div class="metric-grid">
+            <div class="metric">
+              <div class="metric-label">APPLICATION</div>
+              <div class="metric-value">MiniPaaS</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">PULL REQUEST</div>
+              <div class="metric-value">#{{.PRNumber}}</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">BUILD VERSION</div>
+              <div class="metric-value mono">{{.Version}}</div>
+            </div>
+          </div>
+
+          <div class="section-heading">
+            <h2>Environment details</h2>
+            <span class="meta-label">LIVE ENVIRONMENT STATUS</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Property</th><th>Value</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr><td>Deployment</td><td>Fargate preview</td><td class="ok-text">Running</td></tr>
+                <tr><td>Region</td><td class="mono">ap-south-1</td><td class="ok-text">Available</td></tr>
+                <tr><td>Health endpoint</td><td class="mono">/healthz</td><td class="ok-text">OK</td></tr>
+                <tr><td>Application port</td><td class="mono">8080</td><td class="ok-text">Listening</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="section-heading">
+            <h2>Recent activity</h2>
+            <span class="meta-label">EXAMPLE ENTRIES</span>
+          </div>
+          <div class="panel-box">
+            <div class="file-list">
+              <div class="file-row"><span>Preview environment started</span><span class="mono">just now</span></div>
+              <div class="file-row"><span>Health check passed</span><span class="mono">1 min ago</span></div>
+              <div class="file-row"><span>Image published to registry</span><span class="mono">2 min ago</span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="view-panel" data-panel="workspace" hidden>
+          <div class="section-heading">
+            <h2>Connect a repository</h2>
+            <span class="meta-label">BROWSER-ONLY SETUP</span>
+          </div>
+          <p>Save a public GitHub repository. Leave the deployed-site URL empty if the repository has not been deployed.</p>
+          <div class="preview-notice">
+            <strong>BOT ACCESS INACTIVE</strong>
+            This saves links in your browser only. It does not grant GitHub access, connect a platform bot, build code, or deploy the repository.
+          </div>
+          <form class="repository-form" id="repository-form">
+            <label class="repository-field" for="repository-url">
+              Public GitHub repository URL
+              <input id="repository-url" name="repository" type="url" placeholder="https://github.com/owner/repository" autocomplete="url" required>
+            </label>
+            <label class="repository-field" for="deployed-url">
+              Already-deployed website URL
+              <input id="deployed-url" name="deployed-url" type="url" placeholder="Optional — add after deployment" autocomplete="url">
+              <span class="repository-help">Optional. Add the public URL after deployment to show its web view here. Some sites block embedded previews; use the open link if the frame is blank.</span>
+            </label>
+            <div class="repository-actions">
+              <button class="raised-button" type="submit">Connect repository</button>
+              <span class="repository-help">Links stay in this browser. Public source files load directly from GitHub when you open View code.</span>
+            </div>
+            <p class="repository-feedback" id="repository-feedback" role="status" aria-live="polite"></p>
+          </form>
+
+          <section class="repository-result" id="repository-result" hidden>
+            <div class="section-heading">
+              <h2>Saved repository</h2>
+              <span class="meta-label">BOT NOT CONNECTED</span>
+            </div>
+            <div class="panel-box repository-links">
+              <div><strong>Repository:</strong> <a id="saved-repository-link" target="_blank" rel="noopener noreferrer"></a></div>
+              <div><strong>Deployed site:</strong> <a id="saved-deployed-link" target="_blank" rel="noopener noreferrer"></a></div>
+            </div>
+            <div class="section-heading">
+              <h2>Deployed page preview</h2>
+              <span class="meta-label" id="deployment-state">NOT DEPLOYED</span>
+              <a class="meta-label" id="open-deployed-link" target="_blank" rel="noopener noreferrer" hidden>OPEN IN NEW TAB</a>
+            </div>
+            <div class="panel-box" id="not-deployed-state">
+              <strong>Not deployed yet</strong>
+              <p>Add the website URL after you deploy the repository to show its live page here.</p>
+            </div>
+            <iframe class="deployed-preview" id="deployed-preview" title="Deployed website preview" sandbox="allow-scripts allow-forms allow-popups" referrerpolicy="no-referrer" loading="lazy" hidden></iframe>
+          </section>
+        </section>
+
+        <section class="view-panel" data-panel="preview" hidden>
+          <div class="section-heading">
+            <h2>Connected repository</h2>
+            <span class="meta-label" id="preview-repository-state">NO REPOSITORY</span>
+          </div>
+          <div class="panel-box" id="preview-no-repository">
+            Connect a public repository in Workspace to see its deployment here.
+          </div>
+          <section id="preview-repository-details" hidden>
+            <div class="panel-box repository-links">
+              <div><strong>Repository:</strong> <a id="preview-repository-link" target="_blank" rel="noopener noreferrer"></a></div>
+              <div id="preview-deployed-link-row"><strong>Deployed site:</strong> <a id="preview-deployed-link" target="_blank" rel="noopener noreferrer"></a></div>
+            </div>
+            <div class="panel-box" id="preview-not-deployed" hidden>
+              <strong>Not deployed yet</strong>
+              <p>Add the deployed-site URL in Workspace when the repository is live.</p>
+            </div>
+            <iframe class="deployed-preview" id="preview-deployed-frame" title="Connected repository deployed page" sandbox="allow-scripts allow-forms allow-popups" referrerpolicy="no-referrer" loading="lazy" hidden></iframe>
+          </section>
+
+          <div class="section-heading">
+            <h2>Previous landing page</h2>
+            <span class="meta-label">PREVIOUS DESIGN</span>
+          </div>
+          <p>This recreates the earlier preview screen for comparison. It is a visual copy, not a rollback of the running app.</p>
+          <div class="legacy-preview" aria-label="Previous MiniPaaS preview page recreation">
+            <div class="legacy-card">
+              <h2>🚀 MiniPaaS Preview</h2>
+              <p><strong>App:</strong> MiniPaaS</p>
+              <p><strong>PR:</strong> #{{.PRNumber}}</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="view-panel" data-panel="code" hidden>
+          <div class="section-heading">
+            <h2>Connected repository files</h2>
+            <span class="meta-label" id="repository-code-state">NO REPOSITORY</span>
+          </div>
+          <p id="repository-code-help">Connect a public GitHub repository in Workspace, then open View code. Files are fetched from GitHub and displayed as text; they are never executed. Private repositories require GitHub authorization.</p>
+          <div class="repository-code-layout" id="repository-code-layout" hidden>
+            <nav class="repository-file-list" id="repository-file-list" aria-label="Repository source files"></nav>
+            <div class="repository-code-pane">
+              <div class="repository-code-path mono" id="repository-code-path"></div>
+              <div class="code-frame repository-code-frame"><pre><code id="repository-code-content"></code></pre></div>
+            </div>
+          </div>
+          <p class="repository-feedback" id="repository-code-feedback" role="status" aria-live="polite"></p>
+
+          <div class="section-heading">
+            <h2>MiniPaaS Preview Desk source</h2>
+            <span class="meta-label">CURRENT BUILD</span>
+          </div>
+          <div class="code-toolbar" role="tablist" aria-label="Preview desk source files">
+            <button class="code-tab" type="button" data-code-tab="main" role="tab" aria-selected="true">main.go</button>
+            <button class="code-tab" type="button" data-code-tab="html" role="tab" aria-selected="false">index.html</button>
+          </div>
+          <div class="code-frame">
+            <div data-code-panel="main"><pre><code>{{.MainSource}}</code></pre></div>
+            <div data-code-panel="html" hidden><pre><code>{{.HTMLSource}}</code></pre></div>
+          </div>
+        </section>
+
+        <section class="view-panel" data-panel="builds" hidden>
+          <div class="section-heading">
+            <h2>Build history</h2>
+            <span class="meta-label">EXAMPLE BUILDS</span>
+          </div>
+          <p>Example build records for the preview dashboard; this table is not connected to a CI system.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Build</th><th>Source</th><th>Result</th><th>Duration</th></tr></thead>
+              <tbody>
+                <tr><td class="mono">{{.Version}}</td><td>Current deployment</td><td class="ok-text">Succeeded</td><td>—</td></tr>
+                <tr><td class="mono">build-1042</td><td>feature/preview-desk</td><td class="ok-text">Succeeded</td><td>00:31</td></tr>
+                <tr><td class="mono">build-1041</td><td>main</td><td class="ok-text">Succeeded</td><td>00:28</td></tr>
+                <tr><td class="mono">build-1040</td><td>feature/search</td><td style="color:#800000;font-weight:bold">Failed</td><td>00:12</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="view-panel" data-panel="pull-requests" hidden>
+          <div class="section-heading">
+            <h2>Pull requests</h2>
+            <span class="meta-label">EXAMPLE LIST</span>
+          </div>
+          <p>Example review entries showing how preview environments could be organized.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Number</th><th>Title</th><th>Branch</th><th>Preview</th></tr></thead>
+              <tbody>
+                <tr><td class="mono">#{{.PRNumber}}</td><td>MiniPaaS preview</td><td class="mono">current-build</td><td class="ok-text">Ready</td></tr>
+                <tr><td class="mono">#104</td><td>Refresh the landing page</td><td class="mono">feature/home</td><td>Example</td></tr>
+                <tr><td class="mono">#103</td><td>Add status badges</td><td class="mono">feature/status</td><td>Example</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="view-panel" data-panel="files" hidden>
+          <div class="section-heading">
+            <h2>Project files</h2>
+            <span class="meta-label">FILES IN THIS BUILD</span>
+          </div>
+          <div class="panel-box">
+            <div class="file-list">
+              <div class="file-row"><span class="mono">main.go</span><button type="button" data-open-code="main">View source</button></div>
+              <div class="file-row"><span class="mono">index.html</span><button type="button" data-open-code="html">View source</button></div>
+              <div class="file-row"><span class="mono">Dockerfile</span><span>Container build file</span></div>
+              <div class="file-row"><span class="mono">go.mod</span><span>Go module definition</span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="view-panel" data-panel="settings" hidden>
+          <div class="section-heading">
+            <h2>Preview settings</h2>
+            <span class="meta-label">EXAMPLE SETTINGS</span>
+          </div>
+          <div class="panel-box">
+            <div class="setting-row">
+              <div><strong>Application</strong><div class="setting-description">Name shown on the preview desk.</div></div>
+              <span class="mono">MiniPaaS</span>
+            </div>
+            <div class="setting-row">
+              <div><strong>Region</strong><div class="setting-description">AWS region for this deployment.</div></div>
+              <span class="mono">ap-south-1</span>
+            </div>
+            <div class="setting-row">
+              <div><strong>Health checks</strong><div class="setting-description">Load balancer endpoint for this app.</div></div>
+              <span class="mono">/healthz</span>
+            </div>
+            <div class="setting-row">
+              <div><strong>Automatic cleanup</strong><div class="setting-description">Shown as an example setting only.</div></div>
+              <span class="meta-label">NOT CONFIGURED</span>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="statusbar">
+      <span id="status-message">Preview ready. Example records are for display only.</span>
+      <span>MINIPAAS &nbsp;|&nbsp; BUILD {{.Version}}</span>
+    </footer>
+  </section>
+
+  <script>
+    const titles = {
+      overview: "Overview",
+      workspace: "Workspace",
+      preview: "Previous preview",
+      code: "View code",
+      builds: "Build history",
+      "pull-requests": "Pull requests",
+      files: "Project files",
+      settings: "Settings"
+    };
+
+    let activeView = "overview";
+
+    function showView(name) {
+      activeView = name;
+      document.querySelectorAll("[data-panel]").forEach((panel) => {
+        panel.hidden = panel.dataset.panel !== name;
+      });
+      document.querySelectorAll(".nav-button[data-view]").forEach((button) => {
+        if (button.dataset.view === name) {
+          button.setAttribute("aria-current", "page");
+        } else {
+          button.removeAttribute("aria-current");
+        }
+      });
+      document.getElementById("page-title").textContent = titles[name] || "Overview";
+      updateDeploymentPreviewFrames(name);
+      if (name === "code") {
+        loadConnectedRepositoryCode();
+      }
+    }
+
+    function showCodeFile(name) {
+      document.querySelectorAll("[data-code-panel]").forEach((panel) => {
+        panel.hidden = panel.dataset.codePanel !== name;
+      });
+      document.querySelectorAll("[data-code-tab]").forEach((tab) => {
+        tab.setAttribute("aria-selected", String(tab.dataset.codeTab === name));
+      });
+    }
+
+    const repositoryStorageKey = "minipaas.repository-preview";
+    const repositoryForm = document.getElementById("repository-form");
+    const repositoryFeedback = document.getElementById("repository-feedback");
+    const repositoryResult = document.getElementById("repository-result");
+    const repositoryCodeState = document.getElementById("repository-code-state");
+    const repositoryCodeHelp = document.getElementById("repository-code-help");
+    const repositoryCodeLayout = document.getElementById("repository-code-layout");
+    const repositoryFileList = document.getElementById("repository-file-list");
+    const repositoryCodePath = document.getElementById("repository-code-path");
+    const repositoryCodeContent = document.getElementById("repository-code-content");
+    const repositoryCodeFeedback = document.getElementById("repository-code-feedback");
+    let connectedRepository = null;
+    let repositoryCodeLoadedFor = "";
+    let repositoryCodeLoadingFor = "";
+    let repositoryCodeAbortController = null;
+    let repositoryFileSelection = 0;
+
+    function normalizeRepositoryUrl(value) {
+      const url = new URL(value.trim());
+      const parts = url.pathname.split("/").filter(Boolean);
+      const ownerPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+      const repository = (parts[1] || "").replace(/\.git$/i, "");
+      if (url.protocol !== "https:" || url.hostname !== "github.com" ||
+          url.username || url.password || url.search || url.hash ||
+          parts.length !== 2 || !ownerPattern.test(parts[0]) ||
+          !/^[A-Za-z0-9_.-]+$/.test(repository)) {
+        throw new Error("Enter a public GitHub URL in the form https://github.com/owner/repository.");
+      }
+      return `https://github.com/${parts[0]}/${repository}`;
+    }
+
+    function normalizeDeployedUrl(value) {
+      const url = new URL(value.trim());
+      if (!["https:", "http:"].includes(url.protocol) || url.username || url.password ||
+          url.search || url.hash || url.hostname === "localhost" ||
+          url.hostname.endsWith(".localhost") || url.hostname.endsWith(".local")) {
+        throw new Error("Enter an HTTP or HTTPS deployed URL without credentials, query parameters, or a local hostname.");
+      }
+      return url.href.replace(/\/$/, "");
+    }
+
+    function resetRepositoryCode(repository) {
+      if (repositoryCodeAbortController) {
+        repositoryCodeAbortController.abort();
+      }
+      repositoryCodeAbortController = null;
+      repositoryCodeLoadedFor = "";
+      repositoryCodeLoadingFor = "";
+      repositoryFileSelection += 1;
+      repositoryFileList.replaceChildren();
+      repositoryCodePath.textContent = "";
+      repositoryCodeContent.textContent = "";
+      repositoryCodeLayout.hidden = true;
+      repositoryCodeHelp.hidden = false;
+      repositoryCodeState.textContent = repository ? "PUBLIC REPOSITORY" : "NO REPOSITORY";
+      repositoryCodeHelp.textContent = repository
+        ? "Open View code to load text files from this public GitHub repository."
+        : "Connect a public GitHub repository in Workspace, then open View code.";
+      repositoryCodeFeedback.textContent = "";
+    }
+
+    function updateDeploymentPreviewFrames(view) {
+      const deployedUrl = connectedRepository ? connectedRepository.deployedUrl : "";
+      const workspaceFrame = document.getElementById("deployed-preview");
+      const previewFrame = document.getElementById("preview-deployed-frame");
+      const frames = [
+        { element: workspaceFrame, active: view === "workspace" },
+        { element: previewFrame, active: view === "preview" }
+      ];
+      frames.forEach(({ element, active }) => {
+        const showFrame = Boolean(deployedUrl && active);
+        element.hidden = !showFrame;
+        if (showFrame) {
+          if (element.getAttribute("src") !== deployedUrl) {
+            element.src = deployedUrl;
+          }
+        } else {
+          element.removeAttribute("src");
+        }
+      });
+    }
+
+    function displayRepository(repository, deployedUrl) {
+      const repositoryLink = document.getElementById("saved-repository-link");
+      const deployedLink = document.getElementById("saved-deployed-link");
+      const openLink = document.getElementById("open-deployed-link");
+      const deploymentState = document.getElementById("deployment-state");
+      const notDeployedState = document.getElementById("not-deployed-state");
+      const previewRepositoryState = document.getElementById("preview-repository-state");
+      const previewNoRepository = document.getElementById("preview-no-repository");
+      const previewRepositoryDetails = document.getElementById("preview-repository-details");
+      const previewRepositoryLink = document.getElementById("preview-repository-link");
+      const previewDeployedLink = document.getElementById("preview-deployed-link");
+      const previewDeployedLinkRow = document.getElementById("preview-deployed-link-row");
+      const previewNotDeployed = document.getElementById("preview-not-deployed");
+      const repositoryChanged = !connectedRepository || connectedRepository.repository !== repository;
+      connectedRepository = { repository, deployedUrl };
+      if (repositoryChanged) {
+        resetRepositoryCode(repository);
+      }
+
+      repositoryLink.href = repository;
+      repositoryLink.textContent = repository;
+      deployedLink.parentElement.hidden = !deployedUrl;
+      openLink.hidden = !deployedUrl;
+      deploymentState.textContent = deployedUrl ? "DEPLOYED SITE URL PROVIDED" : "NOT DEPLOYED";
+      notDeployedState.hidden = Boolean(deployedUrl);
+      previewNoRepository.hidden = Boolean(repository);
+      previewRepositoryDetails.hidden = !repository;
+      previewRepositoryState.textContent = deployedUrl ? "DEPLOYED SITE URL PROVIDED" : "NOT DEPLOYED";
+      previewRepositoryLink.href = repository;
+      previewRepositoryLink.textContent = repository;
+      previewDeployedLinkRow.hidden = !deployedUrl;
+      previewNotDeployed.hidden = Boolean(deployedUrl);
+      if (deployedUrl) {
+        deployedLink.href = deployedUrl;
+        deployedLink.textContent = deployedUrl;
+        openLink.href = deployedUrl;
+        previewDeployedLink.href = deployedUrl;
+        previewDeployedLink.textContent = deployedUrl;
+      } else {
+        deployedLink.removeAttribute("href");
+        deployedLink.textContent = "";
+        openLink.removeAttribute("href");
+        previewDeployedLink.removeAttribute("href");
+        previewDeployedLink.textContent = "";
+      }
+      repositoryResult.hidden = false;
+      updateDeploymentPreviewFrames(activeView);
+    }
+
+    const repositoryCodeExtensions = new Set([
+      "c", "cc", "cpp", "cs", "css", "dart", "go", "h", "hpp", "html", "java",
+      "js", "json", "jsx", "kt", "md", "php", "py", "rb", "rs", "sh", "sql",
+      "swift", "svelte", "tf", "toml", "ts", "tsx", "vue", "xml", "yaml", "yml"
+    ]);
+
+    function isViewableRepositoryFile(file) {
+      if (typeof file.size !== "number" || file.size > 512 * 1024) {
+        return false;
+      }
+      const path = file.path.toLowerCase();
+      const parts = path.split("/");
+      const filename = parts[parts.length - 1];
+      if (parts.some((part) => ["node_modules", "vendor", ".git", "dist", "coverage"].includes(part)) ||
+          /^\.env(?:\.|$)/i.test(filename) ||
+          /(?:^|[._-])(?:secret|secrets|credential|credentials|token|private-key|id_rsa)(?:[._-]|$)/i.test(filename) ||
+          /\.(?:pem|key|p12|pfx|crt|cer|jks|keystore)$/i.test(filename)) {
+        return false;
+      }
+      if (["dockerfile", "makefile", "procfile"].includes(filename)) {
+        return true;
+      }
+      const extension = filename.includes(".") ? filename.split(".").pop() : "";
+      return repositoryCodeExtensions.has(extension);
+    }
+
+    async function readGitHubJson(url, signal) {
+      const response = await fetch(url, {
+        credentials: "omit",
+        headers: { Accept: "application/vnd.github+json" },
+        signal
+      });
+      if (response.status === 404) {
+        throw new Error("Repository not found or private. This viewer supports public repositories only.");
+      }
+      if (response.status === 403 || response.status === 429) {
+        throw new Error("GitHub API rate limit or access restriction reached. Try again later.");
+      }
+      if (!response.ok) {
+        throw new Error(`GitHub API request failed with HTTP ${response.status}.`);
+      }
+      return response.json();
+    }
+
+    async function loadRepositoryFile(file, apiBase, button, signal) {
+      const requestId = ++repositoryFileSelection;
+      repositoryCodePath.textContent = file.path;
+      repositoryCodeContent.textContent = "Loading source...";
+      repositoryCodeFeedback.removeAttribute("data-state");
+      repositoryCodeFeedback.textContent = `Loading ${file.path} from GitHub...`;
+      repositoryFileList.querySelectorAll(".repository-file-button").forEach((item) => {
+        item.removeAttribute("aria-current");
+      });
+      button.setAttribute("aria-current", "true");
+
+      try {
+        const blob = await readGitHubJson(`${apiBase}/git/blobs/${encodeURIComponent(file.sha)}`, signal);
+        if (requestId !== repositoryFileSelection || signal.aborted) {
+          return;
+        }
+        if (blob.encoding !== "base64" || typeof blob.content !== "string") {
+          throw new Error("GitHub did not return this file as text.");
+        }
+        const binary = atob(blob.content.replace(/\s/g, ""));
+        const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+        repositoryCodeContent.textContent = new TextDecoder().decode(bytes);
+        repositoryCodeFeedback.textContent = `Showing ${file.path} from the public repository.`;
+      } catch (error) {
+        if (signal.aborted || requestId !== repositoryFileSelection) {
+          return;
+        }
+        repositoryCodeContent.textContent = "";
+        repositoryCodeFeedback.dataset.state = "error";
+        repositoryCodeFeedback.textContent = error instanceof Error ? error.message : "Could not load this source file.";
+      }
+    }
+
+    async function loadConnectedRepositoryCode() {
+      if (!connectedRepository) {
+        repositoryCodeState.textContent = "NO REPOSITORY";
+        repositoryCodeFeedback.textContent = "Connect a public GitHub repository in Workspace first.";
+        return;
+      }
+      const repository = connectedRepository.repository;
+      if (repositoryCodeLoadedFor === repository || repositoryCodeLoadingFor === repository) {
+        return;
+      }
+
+      if (repositoryCodeAbortController) {
+        repositoryCodeAbortController.abort();
+      }
+      const controller = new AbortController();
+      repositoryCodeAbortController = controller;
+      repositoryCodeLoadingFor = repository;
+      repositoryCodeState.textContent = "LOADING";
+      repositoryCodeFeedback.removeAttribute("data-state");
+      repositoryCodeFeedback.textContent = "Loading public repository files from GitHub...";
+
+      try {
+        const [, owner, name] = new URL(repository).pathname.split("/");
+        const apiBase = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+        const metadata = await readGitHubJson(apiBase, controller.signal);
+        if (!metadata.default_branch) {
+          throw new Error("GitHub did not return a default branch for this repository.");
+        }
+        const tree = await readGitHubJson(
+          `${apiBase}/git/trees/${encodeURIComponent(metadata.default_branch)}?recursive=1`,
+          controller.signal
+        );
+        if (controller.signal.aborted || connectedRepository.repository !== repository) {
+          return;
+        }
+        if (!Array.isArray(tree.tree)) {
+          throw new Error("GitHub returned an invalid repository file list.");
+        }
+        const candidates = tree.tree
+          .filter((file) => file.type === "blob" && typeof file.path === "string" &&
+            typeof file.sha === "string" && isViewableRepositoryFile(file))
+          .sort((left, right) => left.path.localeCompare(right.path));
+        const files = candidates.slice(0, 100);
+        repositoryFileList.replaceChildren();
+        repositoryCodeLoadedFor = repository;
+        repositoryCodeState.textContent = `${files.length} SOURCE FILES`;
+
+        if (files.length === 0) {
+          repositoryCodeLayout.hidden = true;
+          repositoryCodeHelp.hidden = false;
+          repositoryCodeHelp.textContent = "No supported text source files were found in this repository.";
+          repositoryCodeFeedback.textContent = "";
+          return;
+        }
+
+        repositoryCodeHelp.hidden = true;
+        repositoryCodeLayout.hidden = false;
+        files.forEach((file) => {
+          const button = document.createElement("button");
+          button.className = "repository-file-button";
+          button.type = "button";
+          button.textContent = file.path;
+          button.addEventListener("click", () => {
+            loadRepositoryFile(file, apiBase, button, controller.signal);
+          });
+          repositoryFileList.append(button);
+        });
+        repositoryCodeFeedback.textContent = tree.truncated || candidates.length > files.length
+          ? `Showing ${files.length} supported text files. GitHub's file list is limited.`
+          : `Found ${files.length} supported text files.`;
+        loadRepositoryFile(files[0], apiBase, repositoryFileList.firstElementChild, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        repositoryCodeState.textContent = "LOAD FAILED";
+        repositoryCodeFeedback.dataset.state = "error";
+        repositoryCodeFeedback.textContent = error instanceof Error
+          ? error.message
+          : "Could not load repository files from GitHub.";
+      } finally {
+        if (repositoryCodeAbortController === controller) {
+          repositoryCodeLoadingFor = "";
+        }
+      }
+    }
+
+    repositoryForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      repositoryFeedback.removeAttribute("data-state");
+      try {
+        const repository = normalizeRepositoryUrl(document.getElementById("repository-url").value);
+        const deployedInput = document.getElementById("deployed-url").value.trim();
+        const deployedUrl = deployedInput ? normalizeDeployedUrl(deployedInput) : "";
+        localStorage.setItem(repositoryStorageKey, JSON.stringify({ repository, deployedUrl }));
+        displayRepository(repository, deployedUrl);
+        repositoryFeedback.textContent = deployedUrl
+          ? "Repository and deployed-site links saved in this browser. Bot access is not active."
+          : "Repository link saved in this browser. No deployed-site URL is configured; bot access is not active.";
+        document.getElementById("status-message").textContent = deployedUrl
+          ? "Repository links saved locally; bot access is inactive."
+          : "Repository saved locally; not deployed.";
+      } catch (error) {
+        repositoryFeedback.dataset.state = "error";
+        repositoryFeedback.textContent = error instanceof Error ? error.message : "Could not save repository details.";
+      }
+    });
+
+    try {
+      const savedRepository = localStorage.getItem(repositoryStorageKey);
+      if (savedRepository) {
+        const saved = JSON.parse(savedRepository);
+        const repository = normalizeRepositoryUrl(saved.repository);
+        const deployedUrl = saved.deployedUrl ? normalizeDeployedUrl(saved.deployedUrl) : "";
+        document.getElementById("repository-url").value = repository;
+        document.getElementById("deployed-url").value = deployedUrl;
+        displayRepository(repository, deployedUrl);
+        repositoryFeedback.textContent = deployedUrl
+          ? "Saved links loaded from this browser. Bot access is not active."
+          : "Repository link loaded from this browser. No deployed-site URL is configured; bot access is not active.";
+      }
+    } catch (error) {
+      repositoryFeedback.dataset.state = "error";
+      repositoryFeedback.textContent = error instanceof Error ? `Could not load saved repository links: ${error.message}` : "Could not load saved repository links.";
+    }
+
+    document.querySelectorAll("[data-view]").forEach((button) => {
+      button.addEventListener("click", () => showView(button.dataset.view));
+    });
+
+    document.querySelectorAll("[data-open-view]").forEach((button) => {
+      button.addEventListener("click", () => showView(button.dataset.openView));
+    });
+
+    document.querySelectorAll("[data-code-tab]").forEach((button) => {
+      button.addEventListener("click", () => showCodeFile(button.dataset.codeTab));
+    });
+
+    document.querySelectorAll("[data-open-code]").forEach((button) => {
+      button.addEventListener("click", () => {
+        showView("code");
+        showCodeFile(button.dataset.openCode);
+      });
+    });
+
+    document.getElementById("refresh-button").addEventListener("click", () => {
+      window.location.reload();
+    });
+  </script>
+</body>
+</html>

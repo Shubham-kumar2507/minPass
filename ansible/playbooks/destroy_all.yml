@@ -25,7 +25,6 @@
           To confirm, run with: -e confirm_destroy=yes
         quiet: true
       tags: [always]
-
     - name: Display destruction warning
       ansible.builtin.debug:
         msg: |
@@ -51,3 +50,4 @@
           Region: {{ aws_region }}
           ───────────────────────────────────────────
       tags: [always]
+

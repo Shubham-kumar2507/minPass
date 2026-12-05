@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"embed"
 	"fmt"
+	"html/template"
 	"log"
 	"net/http"
 	"os"
@@ -11,7 +14,35 @@ import (
 	"time"
 )
 
+//go:embed main.go index.html
+var appFiles embed.FS
+
+var pageTemplate = template.Must(template.ParseFS(appFiles, "index.html"))
+
+type pageData struct {
+	PRNumber   string
+	Version    string
+	MainSource string
+	HTMLSource string
+}
+
+func envOrDefault(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
+
 func main() {
+	mainSource, err := appFiles.ReadFile("main.go")
+	if err != nil {
+		log.Fatalf("Failed to read embedded Go source: %v", err)
+	}
+	htmlSource, err := appFiles.ReadFile("index.html")
+	if err != nil {
+		log.Fatalf("Failed to read embedded HTML source: %v", err)
+	}
+
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -25,54 +56,25 @@ func main() {
 	})
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		prNumber := os.Getenv("PR_NUMBER")
-		if prNumber == "" {
-			prNumber = "N/A"
+		data := pageData{
+			PRNumber:   envOrDefault("PR_NUMBER", "N/A"),
+			Version:    envOrDefault("APP_VERSION", "dev"),
+			MainSource: string(mainSource),
+			HTMLSource: string(htmlSource),
 		}
-		appName := os.Getenv("APP_NAME")
-		if appName == "" {
-			appName = "sample-app"
+
+		var body bytes.Buffer
+		if err := pageTemplate.Execute(&body, data); err != nil {
+			log.Printf("Failed to render preview page: %v", err)
+			http.Error(w, "Unable to render preview page", http.StatusInternalServerError)
+			return
 		}
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		fmt.Fprintf(w, `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MiniPaaS Preview</title>
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 100vh;
-      margin: 0;
-      background: linear-gradient(135deg, #667eea 0%%, #764ba2 100%%);
-      color: #fff;
-    }
-    .card {
-      background: rgba(255,255,255,0.15);
-      backdrop-filter: blur(10px);
-      border-radius: 16px;
-      padding: 3rem;
-      text-align: center;
-      box-shadow: 0 8px 32px rgba(0,0,0,0.2);
-    }
-    h1 { margin: 0 0 1rem 0; font-size: 2.5rem; }
-    .info { font-size: 1.2rem; opacity: 0.9; margin: 0.5rem 0; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>🚀 MiniPaaS Preview</h1>
-    <p class="info"><strong>App:</strong> %s</p>
-    <p class="info"><strong>PR:</strong> #%s</p>
-  </div>
-</body>
-</html>`, appName, prNumber)
+		if _, err := body.WriteTo(w); err != nil {
+			log.Printf("Failed to write preview page: %v", err)
+		}
 	})
 
 	server := &http.Server{
@@ -83,7 +85,6 @@ func main() {
 		IdleTimeout:  60 * time.Second,
 	}
 
-	// Start server in a goroutine
 	go func() {
 		log.Printf("Starting server on %s", server.Addr)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -91,7 +92,6 @@ func main() {
 		}
 	}()
 
-	// Graceful shutdown on SIGTERM/SIGINT
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGTERM, syscall.SIGINT)
 	sig := <-quit
